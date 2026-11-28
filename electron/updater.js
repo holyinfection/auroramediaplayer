@@ -9,10 +9,29 @@
 // plain status object.
 
 const { app } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
 
 let updater = null;
 let status = { state: 'idle', version: null, percent: 0, message: '' };
 let broadcast = () => {};
+
+/**
+ * Public releases download without any credentials. A token is only needed
+ * while the repository is private, and then it is read from a file next to
+ * the user's settings rather than baked into the build, so rotating it needs
+ * no new release.
+ */
+function applyUpdateToken() {
+  if (process.env.GH_TOKEN) return;
+  try {
+    const file = path.join(app.getPath('appData'), 'Aurora', 'update-token.txt');
+    const token = fs.readFileSync(file, 'utf8').trim();
+    if (token) process.env.GH_TOKEN = token;
+  } catch {
+    /* no token: fine for a public repository */
+  }
+}
 
 function setStatus(next) {
   status = { ...status, ...next };
@@ -37,6 +56,9 @@ function initAutoUpdate({ onStatus }) {
     // Required lazily: a broken package must not stop the app from starting.
     const { autoUpdater } = require('electron-updater');
     updater = autoUpdater;
+
+    // A token is only needed for a private repository; a public one needs none.
+    applyUpdateToken();
 
     updater.autoDownload = true;
     updater.autoInstallOnAppQuit = true;

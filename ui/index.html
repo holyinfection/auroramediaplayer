@@ -440,6 +440,21 @@
                 <div><dt>Версия</dt><dd class="mono" data-app-version>—</dd></div>
               </dl>
             </section>
+
+            <section class="panel" data-update-panel>
+              <h3 class="panel__title">Обновления</h3>
+              <div class="switch-row">
+                <div class="switch-row__copy">
+                  <span class="switch-row__title" data-update-state>Проверяем обновления</span>
+                  <span class="switch-row__note" data-update-note>Новые версии устанавливаются сами.</span>
+                </div>
+                <div class="update-actions">
+                  <button class="btn btn--quiet" data-action="check-updates">Проверить</button>
+                  <button class="btn btn--primary" data-action="install-update" hidden>Обновить</button>
+                </div>
+              </div>
+              <div class="update-bar" data-update-bar hidden><span></span></div>
+            </section>
           </div>
         </section>
       </main>

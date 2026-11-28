@@ -461,6 +461,23 @@ body.is-now .body { grid-template-columns: 1fr; }
   box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
+.update-actions { display: flex; align-items: center; gap: var(--s-8); flex: none; }
+.update-bar {
+  margin-top: var(--s-12);
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.update-bar > span {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--dur-2) var(--ease);
+}
+
 .switch-row {
   display: flex;
   align-items: center;

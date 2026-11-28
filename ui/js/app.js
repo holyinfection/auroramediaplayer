@@ -1913,6 +1913,62 @@ async function pickWallpaper() {
 }
 
 // ---------------------------------------------------------------------------
+// updates
+// ---------------------------------------------------------------------------
+// Updates are pushed from the main process, so this only paints the state and
+// forwards the two user actions. A build without an update feed reports
+// "disabled" and keeps the panel quiet rather than showing an error.
+function bindUpdates() {
+  const label = $('[data-update-state]');
+  const note = $('[data-update-note]');
+  const bar = $('[data-update-bar]');
+  const checkBtn = $('[data-action="check-updates"]');
+  const installBtn = $('[data-action="install-update"]');
+  if (!label) return;
+
+  const paint = (status) => {
+    if (!status) return;
+    const map = {
+      idle: ['Проверяем обновления', 'Новые версии устанавливаются сами.'],
+      checking: ['Проверяем обновления…', 'Это занимает пару секунд.'],
+      current: ['Версия актуальна', 'Обновлений нет.'],
+      available: ['Найдено обновление', `Версия ${status.version || ''} скачивается.`.trim()],
+      downloading: ['Скачиваем обновление', `${status.percent || 0}%`],
+      ready: ['Обновление готово', `Версия ${status.version || ''} установится после перезапуска.`.trim()],
+      error: ['Не удалось проверить обновления', status.message || 'Проверьте интернет.'],
+      unavailable: ['Обновления недоступны', status.message || ''],
+      disabled: ['Обновления недоступны в этой сборке', 'Обновляется только установленная версия.'],
+    };
+    const [title, subtitle] = map[status.state] || ['Обновления', ''];
+    label.textContent = title;
+    if (note) note.textContent = subtitle;
+
+    const downloading = status.state === 'downloading';
+    if (bar) {
+      bar.hidden = !downloading;
+      const span = bar.firstElementChild;
+      if (span) span.style.width = `${status.percent || 0}%`;
+    }
+    if (installBtn) installBtn.hidden = status.state !== 'ready';
+    if (checkBtn) checkBtn.disabled = status.state === 'checking' || status.state === 'downloading';
+  };
+
+  window.auroraHost?.onUpdateStatus?.(paint);
+  window.auroraHost?.update?.('get').then((reply) => paint(reply?.status)).catch(() => {});
+
+  checkBtn?.addEventListener('click', () => {
+    label.textContent = 'Проверяем обновления…';
+    window.auroraHost?.update?.('check').then((reply) => paint(reply?.status)).catch(() => {});
+  });
+  installBtn?.addEventListener('click', () => {
+    installBtn.disabled = true;
+    window.auroraHost?.update?.('install').catch(() => {
+      installBtn.disabled = false;
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
 async function boot() {
@@ -1975,6 +2031,7 @@ async function boot() {
   }
   const dataPath = $('[data-data-path]');
   if (dataPath) dataPath.textContent = '%APPDATA%\\Aurora';
+  bindUpdates();
 
   bindUi();
   // The window can already be maximised from the previous session, so the
