@@ -205,13 +205,6 @@
               <button class="backbtn" data-action="back-from-artist" aria-label="Назад">
                 <span data-icon="chevronLeft"></span>
               </button>
-              <h2 class="page-title" data-artist-name>Исполнитель</h2>
-            </div>
-            <div class="page-head__side">
-              <span class="mono dim" data-artist-meta></span>
-              <button class="iconbtn" data-action="play-artist" aria-label="Играть исполнителя" title="Играть исполнителя">
-                <span data-icon="play"></span>
-              </button>
             </div>
           </header>
 
@@ -221,19 +214,61 @@
             </div>
             <div class="artist-hero__copy">
               <h3 class="artist-hero__title" data-artist-title>—</h3>
-              <div class="artist-hero__genres" data-artist-genres></div>
             </div>
           </div>
 
-          <div class="tabs" data-artist-tabs>
-            <button class="tab is-active" data-artist-tab="tracks">Треки</button>
-            <button class="tab" data-artist-tab="albums">Альбомы</button>
-            <button class="tab" data-artist-tab="releases">Релизы</button>
-          </div>
+          <section class="rail" data-rail="popular">
+            <header class="rail__head">
+              <h3 class="rail__title">Популярные треки</h3>
+              <button class="rail__more" data-action="artist-all-tracks">
+                Все треки исполнителя
+                <span data-icon="chevronRight"></span>
+              </button>
+            </header>
+            <div class="rail__viewport" data-rail-scroll="popular">
+              <div class="rail__track" data-artist-tracks></div>
+              <button class="rail__arrow rail__arrow--prev" data-rail-prev aria-label="Назад" hidden>
+                <span data-icon="chevronLeft"></span>
+              </button>
+              <button class="rail__arrow rail__arrow--next" data-rail-next aria-label="Вперёд" hidden>
+                <span data-icon="chevronRight"></span>
+              </button>
+            </div>
+          </section>
 
-          <div class="results results--list" data-artist-tracks></div>
-          <div class="album-grid" data-artist-albums hidden></div>
-          <div class="album-grid" data-artist-releases hidden></div>
+          <section class="rail" data-rail="recent">
+            <header class="rail__head">
+              <h3 class="rail__title">Новые релизы</h3>
+            </header>
+            <div class="rail__viewport" data-rail-scroll="recent">
+              <div class="rail__track" data-artist-recent></div>
+              <button class="rail__arrow rail__arrow--prev" data-rail-prev aria-label="Назад" hidden>
+                <span data-icon="chevronLeft"></span>
+              </button>
+              <button class="rail__arrow rail__arrow--next" data-rail-next aria-label="Вперёд" hidden>
+                <span data-icon="chevronRight"></span>
+              </button>
+            </div>
+          </section>
+
+          <section class="rail" data-rail="albums">
+            <header class="rail__head">
+              <h3 class="rail__title">Популярные альбомы</h3>
+              <button class="rail__more" data-action="artist-all-albums">
+                Все альбомы исполнителя
+                <span data-icon="chevronRight"></span>
+              </button>
+            </header>
+            <div class="rail__viewport" data-rail-scroll="albums">
+              <div class="rail__track" data-artist-albums></div>
+              <button class="rail__arrow rail__arrow--prev" data-rail-prev aria-label="Назад" hidden>
+                <span data-icon="chevronLeft"></span>
+              </button>
+              <button class="rail__arrow rail__arrow--next" data-rail-next aria-label="Вперёд" hidden>
+                <span data-icon="chevronRight"></span>
+              </button>
+            </div>
+          </section>
         </section>
 
         <!-- --------------------------------------------------------- likes -->

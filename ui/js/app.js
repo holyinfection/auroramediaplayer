@@ -292,6 +292,13 @@ function goto(view) {
   if (view === 'wave') loadWaves();
   if (view === 'settings') paintSettingsControls();
   if (view === 'now') renderNow();
+  // Lets an outside observer (the browser session, a debugging run) see which
+  // screen is open. Best-effort: a missing endpoint must not break navigation.
+  try {
+    api?.post?.('/api/ui-state', { view });
+  } catch {
+    /* no backend */
+  }
 }
 
 /** Open the full player, the way clicking the bar does in Yandex Music. */
@@ -852,74 +859,224 @@ function paintSearchArtists(artists) {
   });
 }
 
-/** Load and show one artist: tracks, albums and other releases. */
+/** Load and show one artist: popular tracks, new releases and albums. */
 async function openArtist(id) {
   if (!id) return;
   state.artistId = id;
   goto('artist');
-  const listHost = $('[data-artist-tracks]');
-  const nameNode = $('[data-artist-name]');
+  const tracksHost = $('[data-artist-tracks]');
+  const recentHost = $('[data-artist-recent]');
+  const albumsHost = $('[data-artist-albums]');
   const titleNode = $('[data-artist-title]');
-  const metaNode = $('[data-artist-meta]');
   const coverNode = $('[data-artist-cover]');
-  const genreNode = $('[data-artist-genres]');
-  if (listHost) listHost.innerHTML = '<div class="hint">Загружаю…</div>';
-  if (nameNode) nameNode.textContent = 'Исполнитель';
+  if (tracksHost) tracksHost.innerHTML = '<div class="hint">Загружаю…</div>';
+  if (recentHost) recentHost.innerHTML = '';
+  if (albumsHost) albumsHost.innerHTML = '';
   if (titleNode) titleNode.textContent = '—';
-  if (metaNode) metaNode.textContent = '';
-  if (genreNode) genreNode.textContent = '';
   if (coverNode) coverNode.removeAttribute('src');
 
   try {
     const data = await api.get(`/api/artist/${encodeURIComponent(id)}`);
     state.artist = data;
-    if (nameNode) nameNode.textContent = data.name || 'Исполнитель';
     if (titleNode) titleNode.textContent = data.name || '';
     if (coverNode && data.cover) coverNode.src = toFileUrl(data.cover);
-    if (genreNode) {
-      genreNode.textContent = (data.genres || []).slice(0, 3).join(', ');
-    }
-    if (metaNode) {
-      const tracks = (data.tracks || []).length;
-      const albums = (data.albums || []).length;
-      metaNode.textContent = `${tracksLabel(tracks)} · ${albumsLabel(albums)}`;
-    }
 
-    // Tracks
-    if (listHost) {
-      listHost.innerHTML = '';
-      const tracks = data.tracks || [];
-      if (!tracks.length) {
-        listHost.innerHTML = '<div class="hint">Треков нет</div>';
-      } else {
-        const frag = document.createDocumentFragment();
-        tracks.forEach((track, index) => frag.appendChild(buildRow(track, index, tracks)));
-        listHost.appendChild(frag);
-        hydrateIcons(listHost);
-      }
-    }
+    // The endpoint only carries the popular handful; that is exactly what the
+    // rail shows, and the "all tracks" screen fetches the full list separately.
+    paintTrackRail(tracksHost, data.tracks || [], 'Треков нет');
 
-    // Albums are the full-length releases; anything with one or two tracks is a
-    // single, which is what the releases tab is for. The API does not label
-    // the type reliably, so the track count decides.
-    const all = data.albums || [];
-    const albums = all.filter((item) => (item.track_count || 0) > 2);
-    const releases = all.filter((item) => (item.track_count || 0) <= 2);
-    paintAlbumGrid($('[data-artist-albums]'), albums, 'Альбомов нет');
-    paintAlbumGrid($('[data-artist-releases]'), releases, 'Релизов нет');
-    selectArtistTab('tracks');
+    // New releases are already sorted newest-first by the service. Only as
+    // many as fit the width are drawn: this rail has no "see all" link, so
+    // anything past the visible edge would be unreachable.
+    paintCardRail(recentHost, data.recent || [], 'Релизов нет', 'release', { fitOnly: true });
+
+    // Albums: real albums first, biggest first, so the rail reads like a
+    // discography rather than the API's arbitrary order.
+    const albums = (data.albums || [])
+      .slice()
+      .sort((a, b) => (b.year || 0) - (a.year || 0))
+      .sort((a, b) => (b.track_count || 0) - (a.track_count || 0));
+    paintCardRail(albumsHost, albums.slice(0, 12), 'Альбомов нет', 'album');
+    requestAnimationFrame(() => refreshRailButtons());
   } catch (error) {
-    if (listHost) listHost.innerHTML = `<div class="hint">${escapeHtml(error.message)}</div>`;
+    if (tracksHost) tracksHost.innerHTML = `<div class="hint">${escapeHtml(error.message)}</div>`;
   }
 }
 
-function albumsLabel(count) {
-  const n = Math.abs(count) % 100;
-  const tail = n % 10;
-  if (n > 10 && n < 20) return `${count} альбомов`;
-  if (tail === 1) return `${count} альбом`;
-  if (tail >= 2 && tail <= 4) return `${count} альбома`;
-  return `${count} альбомов`;
+/**
+ * Popular tracks as square cards inside the horizontal rail.
+ *
+ * A card is the whole track: cover, title, then the artists. Clicking it plays
+ * the track in the context of the same list, so "next" stays inside the rail.
+ */
+function paintTrackRail(host, tracks, emptyText) {
+  if (!host) return;
+  host.innerHTML = '';
+  if (!tracks.length) {
+    host.innerHTML = `<div class="hint">${emptyText}</div>`;
+    return;
+  }
+  tracks.forEach((track, index) => {
+    const card = document.createElement('button');
+    card.className = 'tcard';
+    card.dataset.track = trackKey(track);
+    card.innerHTML = `
+      <span class="tcard__cover"><img src="${escapeHtml(toFileUrl(track.cover || ''))}" alt="" loading="lazy" /></span>
+      <span class="tcard__title">${escapeHtml(track.title || 'Без названия')}</span>
+      <span class="tcard__artists">${escapeHtml(track.artist || '')}</span>
+    `;
+    card.classList.toggle('is-active', sameTrack(track, state.current));
+    card.addEventListener('click', () => playTrack(track, tracks, index));
+    host.appendChild(card);
+  });
+}
+
+/**
+ * Albums and releases share a card shape: cover, title, then a meta line with
+ * the artist(s) and the year, plus "Сингл" when the release is one.
+ */
+function paintCardRail(host, items, emptyText, mode, options = {}) {
+  if (!host) return;
+  host.innerHTML = '';
+  if (!items.length) {
+    host.innerHTML = `<div class="hint">${emptyText}</div>`;
+    return;
+  }
+
+  // "fitOnly" rails show exactly as many cards as the container can hold, so
+  // nothing is hidden behind a scroll that has no visible affordance.
+  let shown = items;
+  if (options.fitOnly) {
+    const width = host.parentElement?.clientWidth || 0;
+    const card = 168;
+    const gap = 16;
+    const fit = width ? Math.max(1, Math.floor((width + gap) / (card + gap))) : items.length;
+    shown = items.slice(0, fit);
+  }
+
+  shown.forEach((item) => {
+    const card = document.createElement('button');
+    card.className = 'acard';
+    const artists = (item.artists || []).join(', ');
+    const isSingle = item.kind === 'single';
+    const metaBits = [artists, item.year ? String(item.year) : ''].filter(Boolean);
+    const badge = mode === 'album' && isSingle ? '<span class="acard__badge">Сингл</span>' : '';
+    card.innerHTML = `
+      <span class="acard__cover">
+        <img src="${escapeHtml(toFileUrl(item.cover || ''))}" alt="" loading="lazy" />
+        ${badge}
+      </span>
+      <span class="acard__title">${escapeHtml(item.title || '')}</span>
+      <span class="acard__meta">${escapeHtml(metaBits.join(' · '))}</span>
+    `;
+    card.addEventListener('click', () => openAlbum(item));
+    host.appendChild(card);
+  });
+}
+
+/** Show or hide the rail arrows depending on whether there is room to scroll. */
+function refreshRailButtons() {
+  $$('.rail').forEach((rail) => {
+    const viewport = $('[data-rail-scroll]', rail) || rail.querySelector('.rail__viewport');
+    const prev = rail.querySelector('[data-rail-prev]');
+    const next = rail.querySelector('[data-rail-next]');
+    if (!viewport) return;
+    const scrollable = viewport.scrollWidth - viewport.clientWidth > 4;
+    const maxScroll = viewport.scrollWidth - viewport.clientWidth;
+    if (prev) {
+      // A couple of pixels of slack: smooth scrolling rarely lands exactly on
+      // zero, and an arrow that never appears at the very start reads as broken.
+      prev.hidden = !scrollable || viewport.scrollLeft <= 4;
+    }
+    if (next) {
+      next.hidden = !scrollable || viewport.scrollLeft >= maxScroll - 4;
+    }
+  });
+}
+
+/** Horizontal rail: wheel, drag with the mouse, and the two arrow buttons. */
+function bindRail(rail) {
+  const viewport = rail.querySelector('.rail__viewport');
+  if (!viewport || viewport.dataset.bound === '1') return;
+  viewport.dataset.bound = '1';
+
+  const step = () => {
+    // Move by whole cards so the rail never rests with a half card at the
+    // edge; one card plus one gap is exactly what the reader expects.
+    const card = viewport.querySelector('.tcard, .acard');
+    const width = card ? card.getBoundingClientRect().width : 168;
+    const gap = 16;
+    return Math.round(width + gap) * 2;
+  };
+
+  rail.querySelector('[data-rail-prev]')?.addEventListener('click', () => {
+    viewport.scrollBy({ left: -step(), behavior: 'smooth' });
+  });
+  rail.querySelector('[data-rail-next]')?.addEventListener('click', () => {
+    viewport.scrollBy({ left: step(), behavior: 'smooth' });
+  });
+
+  // A mouse wheel over the rail scrolls it sideways, which is what people
+  // expect from a row of cards. Only when there is something to scroll.
+  viewport.addEventListener(
+    'wheel',
+    (event) => {
+      if (viewport.scrollWidth <= viewport.clientWidth) return;
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (!delta) return;
+      event.preventDefault();
+      viewport.scrollLeft += delta;
+    },
+    { passive: false },
+  );
+
+  // Drag to scroll. A threshold keeps a plain click on a card working, and the
+  // click that ends a real drag is swallowed so a card is not opened by it.
+  let dragging = false;
+  let startX = 0;
+  let startScroll = 0;
+  let moved = false;
+
+  viewport.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    // The arrows are controls, not draggable surface; capturing the pointer
+    // here would retarget the click and the button would never fire.
+    if (event.target.closest('.rail__arrow')) return;
+    if (viewport.scrollWidth <= viewport.clientWidth) return;
+    dragging = true;
+    moved = false;
+    startX = event.clientX;
+    startScroll = viewport.scrollLeft;
+    viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add('is-dragging');
+  });
+  viewport.addEventListener('pointermove', (event) => {
+    if (!dragging) return;
+    const dx = event.clientX - startX;
+    if (Math.abs(dx) > 4) moved = true;
+    viewport.scrollLeft = startScroll - dx;
+  });
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    viewport.classList.remove('is-dragging');
+    if (moved) {
+      // Swallow the click that follows a drag so no card opens.
+      viewport.addEventListener(
+        'click',
+        (event) => {
+          event.stopPropagation();
+          event.preventDefault();
+        },
+        { capture: true, once: true },
+      );
+    }
+  };
+  viewport.addEventListener('pointerup', endDrag);
+  viewport.addEventListener('pointercancel', endDrag);
+  viewport.addEventListener('pointerleave', endDrag);
+
+  viewport.addEventListener('scroll', () => refreshRailButtons(), { passive: true });
 }
 
 function paintAlbumGrid(host, albums, emptyText) {
@@ -980,6 +1137,106 @@ function selectArtistTab(name) {
   if (tracks) tracks.hidden = name !== 'tracks';
   if (albums) albums.hidden = name !== 'albums';
   if (releases) releases.hidden = name !== 'releases';
+}
+
+/**
+ * The "all tracks / all albums" screens the rails link to.
+ *
+ * Both reuse the artist page: a small flag switches the body into a full list
+ * view, and the back button returns to the rails without a fresh request.
+ */
+function openArtistAll(kind) {
+  const all = state.artist;
+  if (!all) return;
+  const tracksHost = $('[data-artist-tracks]');
+  const albumsHost = $('[data-artist-albums]');
+  const recentRail = $('.rail[data-rail="recent"]');
+  const albumsRail = $('.rail[data-rail="albums"]');
+  const popularRail = $('.rail[data-rail="popular"]');
+  if (!tracksHost) return;
+
+  if (kind === 'tracks') {
+    // Full discography: a plain list, most popular first.
+    if (popularRail) popularRail.hidden = true;
+    if (recentRail) recentRail.hidden = true;
+    if (albumsRail) albumsRail.hidden = true;
+    tracksHost.className = 'results results--list';
+    tracksHost.innerHTML = '<div class="hint">Загружаю…</div>';
+    api
+      .get(`/api/artist/${encodeURIComponent(state.artistId)}/tracks`)
+      .then((data) => {
+        const tracks = data.tracks || [];
+        tracksHost.innerHTML = '';
+        if (!tracks.length) {
+          tracksHost.innerHTML = '<div class="hint">Треков нет</div>';
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        tracks.forEach((track, index) => frag.appendChild(buildRow(track, index, tracks)));
+        tracksHost.appendChild(frag);
+        hydrateIcons(tracksHost);
+      })
+      .catch((error) => {
+        tracksHost.innerHTML = `<div class="hint">${escapeHtml(error.message)}</div>`;
+      });
+    document.body.dataset.artistMode = 'tracks';
+    return;
+  }
+
+  // Albums: everything, as a grid of the same cards.
+  if (popularRail) popularRail.hidden = true;
+  if (recentRail) recentRail.hidden = true;
+  if (albumsRail) albumsRail.hidden = true;
+  if (albumsHost) {
+    albumsHost.className = 'card-grid';
+    albumsHost.innerHTML = '';
+    paintCardRailInline(albumsHost, all.albums || [], 'Альбомов нет');
+  }
+  document.body.dataset.artistMode = 'albums';
+}
+
+/** Same card markup as the rail, laid out by the grid instead of a scroller. */
+function paintCardRailInline(host, items, emptyText) {
+  if (!host) return;
+  if (!items.length) {
+    host.innerHTML = `<div class="hint">${emptyText}</div>`;
+    return;
+  }
+  items.forEach((item) => {
+    const card = document.createElement('button');
+    card.className = 'acard';
+    const artists = (item.artists || []).join(', ');
+    const metaBits = [artists, item.year ? String(item.year) : ''].filter(Boolean);
+    const badge = item.kind === 'single' ? '<span class="acard__badge">Сингл</span>' : '';
+    card.innerHTML = `
+      <span class="acard__cover">
+        <img src="${escapeHtml(toFileUrl(item.cover || ''))}" alt="" loading="lazy" />
+        ${badge}
+      </span>
+      <span class="acard__title">${escapeHtml(item.title || '')}</span>
+      <span class="acard__meta">${escapeHtml(metaBits.join(' · '))}</span>
+    `;
+    card.addEventListener('click', () => openAlbum(item));
+    host.appendChild(card);
+  });
+}
+
+/** Undo openArtistAll: bring the rails back and clear the list view. */
+function closeArtistAll() {
+  delete document.body.dataset.artistMode;
+  const tracksHost = $('[data-artist-tracks]');
+  const albumsHost = $('[data-artist-albums]');
+  if (tracksHost) tracksHost.className = 'rail__track';
+  if (albumsHost) albumsHost.className = 'rail__track';
+  // The rails were hidden while the full list was open; bring them all back.
+  $$('.rail[data-rail]').forEach((rail) => {
+    rail.hidden = false;
+  });
+  if (state.artist) {
+    paintTrackRail(tracksHost, state.artist.tracks || [], 'Треков нет');
+    paintCardRail(albumsHost, (state.artist.albums || []).slice(0, 12), 'Альбомов нет', 'album');
+    requestAnimationFrame(() => refreshRailButtons());
+  }
 }
 
 /** One track row, shared by search, the wave and any other list. */
@@ -1555,14 +1812,22 @@ function bindUi() {
   });
 
   // artist page
+  // The tabs are gone; the rails replaced them. The handlers stay wired so a
+  // stale cached page cannot break, but nothing calls them any more.
   $$('[data-artist-tab]').forEach((tab) => {
     tab.addEventListener('click', () => selectArtistTab(tab.dataset.artistTab));
   });
-  $('[data-action="back-from-artist"]')?.addEventListener('click', () => goto('search'));
-  $('[data-action="play-artist"]')?.addEventListener('click', () => {
-    const tracks = state.artist?.tracks || [];
-    if (tracks.length) playTrack(tracks[0], tracks, 0);
+  $('[data-action="back-from-artist"]')?.addEventListener('click', () => {
+    // Inside the full list the back button returns to the rails first.
+    if (document.body.dataset.artistMode) {
+      closeArtistAll();
+      return;
+    }
+    goto('search');
   });
+  $('[data-action="artist-all-tracks"]')?.addEventListener('click', () => openArtistAll('tracks'));
+  $('[data-action="artist-all-albums"]')?.addEventListener('click', () => openArtistAll('albums'));
+  $$('.rail').forEach((rail) => bindRail(rail));
   // The artist name in the full player opens their page.
   $('[data-action="open-artist"]')?.addEventListener('click', () => {
     const id = state.current?.artist_ids?.[0] || state.artistId;

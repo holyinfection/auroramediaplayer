@@ -186,6 +186,28 @@ def _app_version() -> str:
 APP_VERSION = _app_version()
 
 
+# --------------------------------------------------------------- ui presence
+# The UI reports which screen it is showing so the state can be inspected from
+# outside the renderer (a browser tab, a debugging session, an audit). It is
+# in-memory only: nothing is written to disk and it is never used to drive the
+# interface itself.
+_UI_STATE: Dict[str, Any] = {"view": None, "since": None}
+
+
+@route(r"/api/ui-state")
+async def ui_state(_match, _query, body):
+    if body:
+        try:
+            payload = _read_json(body)
+        except Exception:
+            payload = {}
+        view = payload.get("view") if isinstance(payload, dict) else None
+        if isinstance(view, str) and view:
+            _UI_STATE["view"] = view[:64]
+            _UI_STATE["since"] = time.time()
+    return _ok(dict(_UI_STATE))
+
+
 @route(r"/api/health")
 async def health(_match, _query, _body):
     return _ok({"ok": True, "version": APP_VERSION})

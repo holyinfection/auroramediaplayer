@@ -284,13 +284,13 @@ body.is-now .body { grid-template-columns: 1fr; }
 
 .artist-hero {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--s-20);
   margin-bottom: var(--s-20);
 }
 .artist-hero__portrait {
-  width: 104px;
-  height: 104px;
+  width: 200px;
+  height: 200px;
   flex: none;
   border-radius: var(--r-18);
   overflow: hidden;
@@ -298,15 +298,181 @@ body.is-now .body { grid-template-columns: 1fr; }
   box-shadow: var(--shadow);
 }
 .artist-hero__portrait img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.artist-hero__copy { display: flex; flex-direction: column; gap: var(--s-6); min-width: 0; }
+.artist-hero__copy { display: flex; flex-direction: column; gap: var(--s-6); min-width: 0; padding-bottom: var(--s-6); }
 .artist-hero__title {
   margin: 0;
-  font-size: var(--t-28);
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  font-weight: 700;
+  font-size: 40px;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  font-weight: 800;
 }
-.artist-hero__genres { font-size: var(--t-13); color: var(--ink-3); }
+
+/* ---------------------------------------------------------------------------
+   Horizontal rails on the artist page.
+
+   Each rail is a title, an optional "see all" link and a scroller of cards.
+   The scroller itself carries no frame or background: only the cards are
+   visible, which keeps the page from turning into a stack of boxes.
+   ------------------------------------------------------------------------ */
+.rail { margin-bottom: var(--s-32); }
+.rail[hidden] { display: none; }
+.rail__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-16);
+  margin-bottom: var(--s-16);
+}
+.rail__title {
+  margin: 0;
+  font-size: var(--t-22);
+  font-weight: 720;
+  letter-spacing: -0.02em;
+}
+.rail__more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-4);
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: var(--t-13);
+  font-weight: 560;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease);
+}
+.rail__more:hover { color: var(--ink); }
+.rail__more [data-icon] { width: 14px; height: 14px; }
+
+.rail__viewport {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  cursor: grab;
+  /* Room above the cards so the hover lift and the arrow are not clipped, and
+     a small inset so a card at the edge is not flush against the viewport. */
+  padding: var(--s-4) var(--s-2) var(--s-8);
+  margin: 0 calc(var(--s-2) * -1);
+  scroll-behavior: smooth;
+  scroll-snap-type: x proximity;
+}
+.rail__viewport::-webkit-scrollbar { display: none; }
+.rail__viewport.is-dragging { cursor: grabbing; scroll-behavior: auto; }
+.rail__viewport.is-dragging * { pointer-events: none; }
+.rail__viewport > .rail__track { scroll-snap-align: start; }
+.rail__track > * { scroll-snap-align: start; }
+
+.rail__track {
+  display: flex;
+  gap: var(--s-16);
+  width: max-content;
+}
+
+/* Arrow buttons sit on the scroller edges and only appear when needed. */
+.rail__arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-glass, rgba(24, 26, 30, 0.82));
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease), background var(--dur-1) var(--ease);
+}
+.rail__arrow[hidden] { display: none; }
+.rail:hover .rail__arrow:not([hidden]) { opacity: 1; }
+.rail__arrow:hover { background: var(--surface-3); }
+.rail__arrow--prev { left: var(--s-8); }
+.rail__arrow--next { right: var(--s-8); }
+.rail__arrow [data-icon] { width: 18px; height: 18px; }
+
+/* Cards share a width so the rails line up with each other. */
+.tcard,
+.acard {
+  width: 168px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.tcard__cover,
+.acard__cover {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--r-12);
+  overflow: hidden;
+  background: var(--surface-3);
+  margin-bottom: var(--s-8);
+  transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
+}
+.tcard__cover img,
+.acard__cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tcard:hover .tcard__cover,
+.acard:hover .acard__cover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
+}
+.tcard.is-active .tcard__title { color: var(--accent); }
+
+.tcard__title,
+.acard__title {
+  font-size: var(--t-13);
+  font-weight: 600;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tcard__artists,
+.acard__meta {
+  font-size: var(--t-13);
+  color: var(--ink-3);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* "Сингл" sits on the cover, bottom-left, so it never reflows the text. */
+.acard__badge {
+  position: absolute;
+  left: var(--s-8);
+  bottom: var(--s-8);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(12, 13, 15, 0.78);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* The "all albums" screen: same cards, wrapped into a grid instead of a rail. */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--s-20) var(--s-16);
+}
 
 /* Tabs under the hero. */
 .tabs {

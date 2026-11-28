@@ -36,6 +36,7 @@ const paths = {
   chevronUp: '<path d="m6 14.5 6-6 6 6"/>',
   chevronDown: '<path d="m6 9.5 6 6 6-6"/>',
   chevronLeft: '<path d="m14.5 6-6 6 6 6"/>',
+  chevronRight: '<path d="m9.5 6 6 6-6 6"/>',
 
   // Source marks, drawn as simple glyphs instead of brand logos.
   yandexMark: '<circle cx="12" cy="12" r="8.4"/><path d="M13.6 6.6v10.8M13.6 6.6c2.2 0 3.4 1.5 3.4 3.4s-1.2 3.4-3.4 3.4h0"/>',

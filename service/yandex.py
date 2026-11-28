@@ -368,7 +368,10 @@ class YandexSession:
                     "cover": self._cover(cover_uri, "400x400"),
                     "genre": item.get("genre") or "",
                     "track_count": item.get("trackCount") or 0,
-                    "kind": "album",
+                    "kind": item.get("type") or "album",
+                    "artists": [a.get("name") for a in (item.get("artists") or []) if a.get("name")],
+                    "release_date": item.get("releaseDate") or "",
+                    "likes": item.get("likesCount") or 0,
                 }
             )
         # Releases that are not albums (singles, compilations) live separately.
@@ -384,6 +387,11 @@ class YandexSession:
                             "genre": item.get("genre") or "",
                             "track_count": item.get("trackCount") or 0,
                             "kind": item.get("type"),
+                            "artists": [
+                                a.get("name") for a in (item.get("artists") or []) if a.get("name")
+                            ],
+                            "release_date": item.get("releaseDate") or "",
+                            "likes": item.get("likesCount") or 0,
                         }
                     )
         seen_ids = set()
@@ -394,6 +402,13 @@ class YandexSession:
             seen_ids.add(album["id"])
             unique_albums.append(album)
 
+        # "New releases" are the most recent items with a real date, newest
+        # first; a plain year is not precise enough to order within a year.
+        def release_key(album: Dict[str, Any]) -> str:
+            return album.get("release_date") or f"{album.get('year') or 0}-01-01"
+
+        recent = sorted(unique_albums, key=release_key, reverse=True)[:10]
+
         return {
             "id": str(artist.get("id") or artist_id),
             "name": artist.get("name") or "",
@@ -402,14 +417,38 @@ class YandexSession:
             "likes": artist.get("likesCount") or 0,
             "tracks": tracks,
             "albums": unique_albums,
+            "recent": recent,
         }
 
-    def artist_tracks(self, artist_id: str, limit: int = 60) -> List[Dict[str, Any]]:
-        """Everything published by one artist."""
-        data = self._get(f"/artists/{artist_id}/tracks", page=0, pageSize=limit)
-        result = data.get("result") or {}
-        items = result.get("tracks") or []
-        return [self._track_dict(t) for t in items]
+    def artist_tracks(self, artist_id: str, limit: int = 200) -> List[Dict[str, Any]]:
+        """Everything published by one artist, most popular first.
+
+        The artist endpoint only returns the popular handful, so this pages
+        through the dedicated tracks endpoint until the pages run dry.
+        """
+        collected: List[Dict[str, Any]] = []
+        seen = set()
+        page_size = 100
+        for page in range(0, max(1, limit // page_size) + 1):
+            data = self._get(
+                f"/artists/{artist_id}/tracks", page=page, pageSize=page_size
+            )
+            result = data.get("result") or {}
+            items = result.get("tracks") or []
+            if not items:
+                break
+            added = 0
+            for item in items:
+                track = self._track_dict(item)
+                key = track.get("id")
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                collected.append(track)
+                added += 1
+            if not added or len(items) < page_size:
+                break
+        return collected[:limit]
 
     def album_tracks(self, album_id: str) -> List[Dict[str, Any]]:
         """Every track on one album, in album order."""
