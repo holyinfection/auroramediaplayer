@@ -26,6 +26,12 @@ export const state = {
   previousView: 'search',
   repeat: 'off',        // off | all | one
   crossfade: 0,         // seconds, 0 disables it
+  // Navigation params. These are mirrored into the URL so a reload or a
+  // history move lands on the same screen instead of the default one.
+  query: '',
+  artistId: null,
+  artistMode: null,     // null | 'tracks' | 'albums'
+  openPlaylistId: null,
 };
 
 export const listeners = new Set();
@@ -52,7 +58,19 @@ export function initApi(base) {
 }
 
 // ------------------------------------------------------------- persistence
-const LOCAL_KEYS = ['searchSource', 'queue', 'queueIndex', 'repeat'];
+const LOCAL_KEYS = [
+  'searchSource',
+  'queue',
+  'queueIndex',
+  'repeat',
+  // Remembered so a fresh start reopens the last screen. The URL carries the
+  // same information for reloads and history moves.
+  'view',
+  'query',
+  'artistId',
+  'artistMode',
+  'openPlaylistId',
+];
 
 export function saveLocal() {
   try {

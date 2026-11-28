@@ -8,6 +8,8 @@
   -webkit-app-region: drag;
   user-select: none;
 }
+/* Sits just right of the wordmark, on the toolbar's left side. */
+.titlebar__nav { display: flex; gap: 2px; margin-left: var(--s-4); -webkit-app-region: no-drag; }
 .titlebar__brand { display: flex; align-items: center; gap: var(--s-8); color: var(--ink-2); }
 .titlebar__brand .mark { width: 17px; height: 17px; }
 .titlebar__name { font-size: var(--t-13); font-weight: 600; letter-spacing: 0.014em; }
@@ -24,6 +26,9 @@
 .winbtn svg { width: 11px; height: 11px; }
 .winbtn:hover { background: var(--surface-hover); color: var(--ink); }
 .winbtn--close:hover { background: #c24437; color: #fff; }
+/* History buttons read as unavailable at the ends of the stack, so the user
+   can see there is nowhere to go instead of pressing a dead control. */
+.winbtn:disabled { opacity: 0.32; pointer-events: none; }
 
 .body {
   display: grid;

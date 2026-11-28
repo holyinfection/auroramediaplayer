@@ -273,9 +273,122 @@ function paintSettingsControls() {
 }
 
 // ---------------------------------------------------------------------------
-// views
 // ---------------------------------------------------------------------------
-function goto(view) {
+// routing
+// ---------------------------------------------------------------------------
+// Every screen is a URL, so a reload reopens it and the back button walks the
+// history instead of guessing. The address is the only source of truth for
+// where we are; state is filled in from it.
+//
+//   #/search?q=...   #/wave   #/likes   #/playlists
+//   #/playlist/<id>  #/artist/<id>       #/artist/<id>/tracks|albums
+//   #/settings       #/now
+const ROUTES = new Set([
+  'search',
+  'wave',
+  'likes',
+  'playlists',
+  'playlist',
+  'artist',
+  'settings',
+  'now',
+]);
+
+/** Build the hash for a screen, keeping only the params that screen uses. */
+function routeHash(view, params = {}) {
+  if (view === 'playlist' && params.openPlaylistId) {
+    return `#/playlist/${encodeURIComponent(params.openPlaylistId)}`;
+  }
+  if (view === 'artist') {
+    const id = params.artistId;
+    if (!id) return '#/search';
+    return params.artistMode
+      ? `#/artist/${encodeURIComponent(id)}/${params.artistMode}`
+      : `#/artist/${encodeURIComponent(id)}`;
+  }
+  if (view === 'search') {
+    const query = String(params.query || '').trim();
+    return query ? `#/search?q=${encodeURIComponent(query)}` : '#/search';
+  }
+  return `#/${view}`;
+}
+
+/** Read the hash back into { view, params }. Unknown routes fall back. */
+function parseHash(hash = location.hash) {
+  const raw = String(hash || '').replace(/^#\/?/, '');
+  const [pathPart, queryPart] = raw.split('?');
+  const parts = pathPart.split('/').filter(Boolean).map(decodeURIComponent);
+  const view = ROUTES.has(parts[0]) ? parts[0] : 'search';
+  const params = {};
+
+  if (view === 'search' && queryPart) {
+    const search = new URLSearchParams(queryPart);
+    params.query = search.get('q') || '';
+  }
+  if (view === 'playlist' && parts[1]) {
+    params.openPlaylistId = parts[1];
+  }
+  if (view === 'artist') {
+    if (parts[1]) params.artistId = parts[1];
+    if (parts[2] === 'tracks' || parts[2] === 'albums') params.artistMode = parts[2];
+  }
+  return { view, params };
+}
+
+/**
+ * Navigate to a screen.
+ *
+ * `push` distinguishes a real navigation (a click, which adds a history entry)
+ * from a restore (a reload or a back/forward move, which must not add one).
+ */
+function navigate(view, params = {}, { push = true, replace = false } = {}) {
+  const next = {
+    view,
+    query: params.query !== undefined ? params.query : state.query,
+    artistId: params.artistId !== undefined ? params.artistId : state.artistId,
+    artistMode: params.artistMode !== undefined ? params.artistMode : state.artistMode,
+    openPlaylistId:
+      params.openPlaylistId !== undefined ? params.openPlaylistId : state.openPlaylistId,
+  };
+
+  // The full player is a layer over the current screen, not a destination of
+  // its own: remembering where it was opened lets "close" return there.
+  if (view === 'now' && state.view !== 'now') state.previousView = state.view;
+
+  const hash = routeHash(view, next);
+  if (location.hash !== hash) {
+    // A click pushes a new entry so "back" returns to the previous screen. A
+    // restore (reload, back/forward, typing) replaces, so the history does not
+    // fill up with entries nobody asked for.
+    if (push) {
+      history.pushState({ view, ...next, depth: historyDepth + 1 }, '', hash);
+      historyDepth += 1;
+      historyMaxDepth = Math.max(historyMaxDepth, historyDepth);
+      // A new navigation throws away whatever used to be ahead of us.
+      historyForwardAvail = false;
+    } else {
+      history.replaceState({ view, ...next, depth: historyDepth }, '', hash);
+    }
+  }
+  applyRoute(view, next);
+  syncHistoryButtons();
+}
+
+/** Paint one screen without touching history. */
+function applyRoute(view, params) {
+  Object.assign(state, {
+    view,
+    query: params.query !== undefined ? params.query : state.query,
+    artistId: params.artistId !== undefined ? params.artistId : state.artistId,
+    artistMode: params.artistMode !== undefined ? params.artistMode : state.artistMode,
+    openPlaylistId:
+      params.openPlaylistId !== undefined ? params.openPlaylistId : state.openPlaylistId,
+  });
+  gotoScreen(view);
+}
+
+/** The original screen switch, without any routing. */
+function gotoScreen(view) {
   state.view = view;
   document.body.dataset.view = view;
   $$('.view').forEach((node) => {
@@ -292,6 +405,7 @@ function goto(view) {
   if (view === 'wave') loadWaves();
   if (view === 'settings') paintSettingsControls();
   if (view === 'now') renderNow();
+  persistRoute();
   // Lets an outside observer (the browser session, a debugging run) see which
   // screen is open. Best-effort: a missing endpoint must not break navigation.
   try {
@@ -301,17 +415,134 @@ function goto(view) {
   }
 }
 
+/** Keep the last screen in local storage for the next cold start. */
+function persistRoute() {
+  try {
+    saveLocal();
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/**
+ * Re-open whatever the URL points at. Called on a reload, on back/forward and
+ * once at boot. Each screen needs its own data, so the loader is chosen here
+ * rather than in the click handler.
+ */
+async function restoreRoute() {
+  const { view, params } = parseHash();
+  applyRoute(view, params);
+
+  if (view === 'artist' && params.artistId) {
+    await openArtist(params.artistId, { push: false, mode: params.artistMode || null });
+    return;
+  }
+  if (view === 'playlist' && params.openPlaylistId) {
+    if (!state.playlists.length) await loadPlaylists();
+    openPlaylist(params.openPlaylistId, { push: false });
+    return;
+  }
+  if (view === 'search' && params.query) {
+    const input = $('[data-search-input]');
+    if (input) input.value = params.query;
+    await runSearch(params.query, { push: false });
+  }
+}
+
+/** One place that wires the browser's own navigation to ours. */
+function bindRouting() {
+  window.addEventListener('popstate', (event) => {
+    // The entry we landed on carries its own depth. Landed shallower than the
+    // deepest entry we have seen means there is something ahead to go forward
+    // to; landed at the deepest means the forward branch is empty.
+    const depth = Number(event.state?.depth);
+    if (Number.isFinite(depth)) {
+      historyDepth = depth;
+      historyForwardAvail = depth < historyMaxDepth;
+    }
+    restoreRoute();
+    syncHistoryButtons();
+  });
+  // A hash typed by hand or a link opened from outside lands here.
+  window.addEventListener('hashchange', () => {
+    const { view } = parseHash();
+    if (view !== state.view) restoreRoute();
+  });
+  $('[data-action="history-back"]')?.addEventListener('click', () => {
+    if (historyDepth > 0) history.back();
+  });
+  $('[data-action="history-forward"]')?.addEventListener('click', () => {
+    if (historyForwardAvail) history.forward();
+  });
+  // Fill in a history entry for the screen we booted on, so the first "back"
+  // leaves the app rather than jumping past the initial state.
+  const { view, params } = parseHash();
+  history.replaceState({ view, ...params, depth: 0 }, '', routeHash(view, params));
+  historyDepth = 0;
+  historyMaxDepth = 0;
+  syncHistoryButtons();
+}
+
+// views
+// ---------------------------------------------------------------------------
+/**
+ * Navigate to a screen and, when it needs a record, load it.
+ *
+ * Kept as the single entry point used by the interface: it decides the URL and
+ * delegates the data loading, so a click and a reload take the same path.
+ */
+function goto(view, params = {}) {
+  navigate(view, params, { push: true });
+}
+
+/**
+ * The in-app "back" button.
+ *
+ * It walks the real history when there is something to walk, so pressing it and
+ * pressing the browser's back do the same thing. When history has no previous
+ * entry (a deep link opened directly), it falls back to `fallback` with a
+ * replace, so the history does not grow just from pressing back.
+ */
+function goBack(fallback = 'search') {
+  if (historyDepth > 0) history.back();
+  else navigate(fallback, {}, { push: false });
+}
+
+// Whether "forward" can still be reached. The History API does not expose this,
+// so it is tracked alongside a depth counter stored in each entry: moving to an
+// entry with a smaller depth than the deepest one seen means we stepped back,
+// which is exactly when "forward" becomes possible again.
+let historyForwardAvail = false;
+let historyDepth = 0;
+let historyMaxDepth = 0;
+
+/** Light up or grey out the two history buttons in the titlebar. */
+function syncHistoryButtons() {
+  const back = $('[data-action="history-back"]');
+  const forward = $('[data-action="history-forward"]');
+  if (back) back.disabled = historyDepth <= 0;
+  if (forward) forward.disabled = !historyForwardAvail;
+}
+
 /** Open the full player, the way clicking the bar does in Yandex Music. */
 function openNow() {
   if (state.view === 'now') return;
   state.previousView = state.view;
+  // The player is remembered in the URL too, so a reload keeps it open and
+  // "back" closes it instead of jumping to an unrelated screen.
   goto('now');
   // The lyrics column only has its real height once the view is visible.
   requestAnimationFrame(() => lyrics.recentre());
 }
 
+/** Closing the player is the same step as pressing back. */
 function closeNow() {
-  goto(state.previousView && state.previousView !== 'now' ? state.previousView : 'search');
+  if (historyDepth > 0) {
+    history.back();
+    return;
+  }
+  const back = state.previousView && state.previousView !== 'now' ? state.previousView : 'search';
+  navigate(back, {}, { push: false });
 }
 
 function renderSources() {
@@ -806,11 +1037,14 @@ async function paintLikes() {
 // ---------------------------------------------------------------------------
 // search
 // ---------------------------------------------------------------------------
-async function runSearch(text) {
+async function runSearch(text, { push = true, replace = false } = {}) {
   const host = $('[data-search-results]');
   const hint = $('[data-search-hint]');
   if (!host) return;
   if (hint) hint.hidden = true;
+  state.query = text || '';
+  if (state.view !== 'search') navigate('search', { query: state.query }, { push });
+  else navigate('search', { query: state.query }, { push, replace });
   if (!text) {
     host.innerHTML = '<div class="hint">Введите запрос — результаты придут из выбранного источника.</div>';
     return;
@@ -860,10 +1094,14 @@ function paintSearchArtists(artists) {
 }
 
 /** Load and show one artist: popular tracks, new releases and albums. */
-async function openArtist(id) {
+async function openArtist(id, { push = true, mode = null } = {}) {
   if (!id) return;
   state.artistId = id;
-  goto('artist');
+  state.artistMode = mode;
+  // Opening the artist always starts from the rails; a full-list mode, if any,
+  // is applied afterwards by openArtistAll.
+  resetArtistLayout();
+  navigate('artist', { artistId: id, artistMode: mode }, { push });
   const tracksHost = $('[data-artist-tracks]');
   const recentHost = $('[data-artist-recent]');
   const albumsHost = $('[data-artist-albums]');
@@ -898,6 +1136,9 @@ async function openArtist(id) {
       .sort((a, b) => (b.track_count || 0) - (a.track_count || 0));
     paintCardRail(albumsHost, albums.slice(0, 12), 'Альбомов нет', 'album');
     requestAnimationFrame(() => refreshRailButtons());
+
+    // A full list needs the data above, so it is applied only once it is here.
+    if (mode) openArtistAll(mode, { push: false });
   } catch (error) {
     if (tracksHost) tracksHost.innerHTML = `<div class="hint">${escapeHtml(error.message)}</div>`;
   }
@@ -1000,77 +1241,99 @@ function bindRail(rail) {
   if (!viewport || viewport.dataset.bound === '1') return;
   viewport.dataset.bound = '1';
 
-  const step = () => {
-    // Move by whole cards so the rail never rests with a half card at the
-    // edge; one card plus one gap is exactly what the reader expects.
+  // Arrows and the wheel both move by whole cards, so the rail never rests
+  // with a half card clipped at the edge. Dragging below is the exception: it
+  // follows the cursor freely.
+  const cardStep = () => {
     const card = viewport.querySelector('.tcard, .acard');
     const width = card ? card.getBoundingClientRect().width : 168;
     const gap = 16;
-    return Math.round(width + gap) * 2;
+    return Math.round(width + gap);
   };
 
   rail.querySelector('[data-rail-prev]')?.addEventListener('click', () => {
-    viewport.scrollBy({ left: -step(), behavior: 'smooth' });
+    viewport.scrollBy({ left: -cardStep() * 2, behavior: 'smooth' });
   });
   rail.querySelector('[data-rail-next]')?.addEventListener('click', () => {
-    viewport.scrollBy({ left: step(), behavior: 'smooth' });
+    viewport.scrollBy({ left: cardStep() * 2, behavior: 'smooth' });
   });
 
-  // A mouse wheel over the rail scrolls it sideways, which is what people
-  // expect from a row of cards. Only when there is something to scroll.
+  // A mouse wheel over the rail scrolls it sideways, one whole card per notch,
+  // which is what people expect from a row of cards.
+  let wheelAccum = 0;
   viewport.addEventListener(
     'wheel',
     (event) => {
       if (viewport.scrollWidth <= viewport.clientWidth) return;
-      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-      if (!delta) return;
+      const raw = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (!raw) return;
       event.preventDefault();
-      viewport.scrollLeft += delta;
+      // Trackpads send many small deltas; accumulate so a light flick still
+      // lands on a card boundary instead of inching along.
+      wheelAccum += raw;
+      const step = cardStep();
+      if (Math.abs(wheelAccum) < 40) return;
+      const cards = Math.max(1, Math.round(Math.abs(wheelAccum) / 100));
+      const shift = Math.sign(wheelAccum) * step * cards;
+      wheelAccum = 0;
+      viewport.scrollBy({ left: shift, behavior: 'smooth' });
     },
     { passive: false },
   );
 
-  // Drag to scroll. A threshold keeps a plain click on a card working, and the
-  // click that ends a real drag is swallowed so a card is not opened by it.
+  // Drag to scroll. The drag only starts once the pointer has actually moved,
+  // so a plain click on a card still reaches the card: capturing the pointer
+  // on pointerdown used to swallow every click in the rail.
   let dragging = false;
+  let pending = false;
   let startX = 0;
   let startScroll = 0;
-  let moved = false;
+  const DRAG_THRESHOLD = 5;
 
   viewport.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
-    // The arrows are controls, not draggable surface; capturing the pointer
-    // here would retarget the click and the button would never fire.
     if (event.target.closest('.rail__arrow')) return;
     if (viewport.scrollWidth <= viewport.clientWidth) return;
-    dragging = true;
-    moved = false;
+    pending = true;
+    dragging = false;
     startX = event.clientX;
     startScroll = viewport.scrollLeft;
-    viewport.setPointerCapture(event.pointerId);
-    viewport.classList.add('is-dragging');
   });
+
   viewport.addEventListener('pointermove', (event) => {
-    if (!dragging) return;
+    if (!pending) return;
     const dx = event.clientX - startX;
-    if (Math.abs(dx) > 4) moved = true;
+    if (!dragging) {
+      // Below the threshold this is still a click, not a drag.
+      if (Math.abs(dx) < DRAG_THRESHOLD) return;
+      dragging = true;
+      viewport.classList.add('is-dragging');
+      // Capture only now, when it is certain the gesture is a drag.
+      try {
+        viewport.setPointerCapture(event.pointerId);
+      } catch {
+        /* pointer may already be gone */
+      }
+    }
+    // Free movement: the rail follows the cursor one pixel per pixel.
     viewport.scrollLeft = startScroll - dx;
   });
+
   const endDrag = () => {
+    pending = false;
     if (!dragging) return;
     dragging = false;
     viewport.classList.remove('is-dragging');
-    if (moved) {
-      // Swallow the click that follows a drag so no card opens.
-      viewport.addEventListener(
-        'click',
-        (event) => {
-          event.stopPropagation();
-          event.preventDefault();
-        },
-        { capture: true, once: true },
-      );
-    }
+    // Swallow the click that ends the drag so no card opens, but let the next
+    // click through untouched.
+    viewport.addEventListener(
+      'click',
+      (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+      },
+      { capture: true, once: true },
+    );
   };
   viewport.addEventListener('pointerup', endDrag);
   viewport.addEventListener('pointercancel', endDrag);
@@ -1145,9 +1408,11 @@ function selectArtistTab(name) {
  * Both reuse the artist page: a small flag switches the body into a full list
  * view, and the back button returns to the rails without a fresh request.
  */
-function openArtistAll(kind) {
+function openArtistAll(kind, { push = true } = {}) {
   const all = state.artist;
   if (!all) return;
+  state.artistMode = kind;
+  navigate('artist', { artistId: state.artistId, artistMode: kind }, { push });
   const tracksHost = $('[data-artist-tracks]');
   const albumsHost = $('[data-artist-albums]');
   const recentRail = $('.rail[data-rail="recent"]');
@@ -1221,20 +1486,30 @@ function paintCardRailInline(host, items, emptyText) {
   });
 }
 
-/** Undo openArtistAll: bring the rails back and clear the list view. */
-function closeArtistAll() {
+/**
+ * Put the artist screen back into its default shape: three rails, no full list.
+ *
+ * Needed both when leaving a list view and when a fresh artist is opened,
+ * because otherwise the classes and hidden flags set by openArtistAll survive
+ * into an unrelated navigation (a reload, a back move, another artist).
+ */
+function resetArtistLayout() {
   delete document.body.dataset.artistMode;
   const tracksHost = $('[data-artist-tracks]');
   const albumsHost = $('[data-artist-albums]');
   if (tracksHost) tracksHost.className = 'rail__track';
   if (albumsHost) albumsHost.className = 'rail__track';
-  // The rails were hidden while the full list was open; bring them all back.
   $$('.rail[data-rail]').forEach((rail) => {
     rail.hidden = false;
   });
+}
+
+/** Undo openArtistAll: bring the rails back and repaint them. */
+function closeArtistAll() {
+  resetArtistLayout();
   if (state.artist) {
-    paintTrackRail(tracksHost, state.artist.tracks || [], 'Треков нет');
-    paintCardRail(albumsHost, (state.artist.albums || []).slice(0, 12), 'Альбомов нет', 'album');
+    paintTrackRail($('[data-artist-tracks]'), state.artist.tracks || [], 'Треков нет');
+    paintCardRail($('[data-artist-albums]'), (state.artist.albums || []).slice(0, 12), 'Альбомов нет', 'album');
     requestAnimationFrame(() => refreshRailButtons());
   }
 }
@@ -1456,7 +1731,7 @@ async function renamePlaylist(id) {
 /** Open one playlist on its own screen. It used to reuse the likes view and
     relabel it, which is why opening a playlist looked like a jump to
     "Мне нравится" and lit the wrong nav item. */
-function openPlaylist(id) {
+function openPlaylist(id, { push = true } = {}) {
   const playlist = state.playlists.find((p) => p.id === id);
   if (!playlist) return;
   state.openPlaylistId = id;
@@ -1464,6 +1739,7 @@ function openPlaylist(id) {
   state.queue = playlist.tracks.slice();
   state.queueIndex = 0;
   saveLocal();
+  navigate('playlist', { openPlaylistId: id }, { push });
 
   const heading = $('[data-playlist-title]');
   if (heading) heading.textContent = playlist.name;
@@ -1735,7 +2011,8 @@ function bindUi() {
     runSearch($('[data-search-input]').value.trim());
   });
   $('[data-search-input]')?.addEventListener('input', debounce((event) => {
-    if (event.target.value.trim().length >= 2) runSearch(event.target.value.trim());
+    // Typing updates the URL in place; it must not push one entry per pause.
+    if (event.target.value.trim().length >= 2) runSearch(event.target.value.trim(), { push: false, replace: true });
   }, 420));
 
   $$('[data-search-segs] .seg').forEach((node) => {
@@ -1775,7 +2052,7 @@ function bindUi() {
     closeNow();
   });
 
-  $('[data-action="back-from-playlist"]')?.addEventListener('click', () => goto('playlists'));
+  $('[data-action="back-from-playlist"]')?.addEventListener('click', () => goBack('playlists'));
   $('[data-action="play-open-playlist"]')?.addEventListener('click', () => {
     if (state.openPlaylistId) playPlaylist(state.openPlaylistId);
   });
@@ -1818,12 +2095,14 @@ function bindUi() {
     tab.addEventListener('click', () => selectArtistTab(tab.dataset.artistTab));
   });
   $('[data-action="back-from-artist"]')?.addEventListener('click', () => {
-    // Inside the full list the back button returns to the rails first.
+    // Inside the full list the back button returns to the rails first, through
+    // history, so the browser's back and this button agree.
     if (document.body.dataset.artistMode) {
       closeArtistAll();
+      navigate('artist', { artistId: state.artistId, artistMode: null }, { push: false });
       return;
     }
-    goto('search');
+    goBack('search');
   });
   $('[data-action="artist-all-tracks"]')?.addEventListener('click', () => openArtistAll('tracks'));
   $('[data-action="artist-all-albums"]')?.addEventListener('click', () => openArtistAll('albums'));
@@ -2305,9 +2584,18 @@ async function boot() {
   renderNow();
   renderTransport();
   paintLikes();
-  // The player screen is opened from the bar, so the app always starts on a
-  // browsable view with the rail visible.
-  goto(state.view && state.view !== 'now' ? state.view : 'search');
+
+  // Where to start: the URL wins, because it is what a reload and a back/forward
+  // move work from. With no URL yet, the last screen from the previous session
+  // is used, so closing the app on an artist page reopens that artist.
+  bindRouting();
+  const hasHash = location.hash && location.hash !== '#/' && location.hash !== '#';
+  if (!hasHash) {
+    const view = state.view && ROUTES.has(state.view) ? state.view : 'search';
+    const hash = routeHash(view, state);
+    history.replaceState({ view }, '', hash);
+  }
+  await restoreRoute();
 
   const searchSource = $('[data-search-segs] .seg.is-active');
   if (searchSource) searchSource.classList.toggle('is-active', searchSource.dataset.source === state.searchSource);
