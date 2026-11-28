@@ -1,0 +1,305 @@
+/* Liquid glass skin, built the way iOS does it: every surface is a rounded
+   pane of frosted material that refracts what is behind it, lit along its
+   top edge and darker at the bottom, with real thickness instead of a flat
+   translucency. No colored glow, no hue shifts — the material is the effect.
+
+   Layers of one pane, top to bottom:
+     1. backdrop blur + saturation boost  (the frosted body)
+     2. an inner top highlight            (light hitting the bevel)
+     3. an inner bottom shadow            (thickness of the glass)
+     4. a 1px edge                        (the cut border)
+*/
+
+body[data-skin="glass"] {
+  background: var(--bg);
+
+  /* One radius system, so nested panes stay concentric. */
+  --glass-r: 22px;
+  --glass-r-sm: 14px;
+  --glass-r-xs: 10px;
+
+  --glass-blur: 40px;
+  --glass-sat: 190%;
+  --glass-body: rgba(28, 31, 36, 0.5);
+  --glass-edge: rgba(255, 255, 255, 0.16);
+  --glass-top: rgba(255, 255, 255, 0.22);
+  --glass-bottom: rgba(0, 0, 0, 0.28);
+  --glass-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+/* The wallpaper needs a little more contrast to refract through the panes. */
+body[data-skin="glass"] .wallpaper {
+  filter: saturate(1.12) contrast(1.02);
+}
+
+body[data-skin="glass"][data-theme="light"] {
+  --glass-body: rgba(255, 255, 255, 0.52);
+  --glass-edge: rgba(255, 255, 255, 0.75);
+  --glass-top: rgba(255, 255, 255, 0.9);
+  --glass-bottom: rgba(30, 36, 46, 0.1);
+  --glass-shadow: 0 20px 50px rgba(24, 30, 40, 0.18);
+}
+
+/* --------------------------------------------------------------- the pane */
+/* Every pane carries three light events on top of the blur: a bright specular
+   line where the top edge catches light, a shadow at the bottom that gives the
+   material thickness, and a soft outer drop so the pane floats. */
+body[data-skin="glass"] .sidebar,
+body[data-skin="glass"] .player,
+body[data-skin="glass"] .panel,
+body[data-skin="glass"] .card-opt,
+body[data-skin="glass"] .searchbar,
+body[data-skin="glass"] .account,
+body[data-skin="glass"] .eq-drawer,
+body[data-skin="glass"] .modal__card,
+body[data-skin="glass"] .deck,
+body[data-skin="glass"] .wave {
+  position: relative;
+  background: var(--glass-body);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  border: 1px solid var(--glass-edge);
+  box-shadow:
+    inset 0 1px 0 var(--glass-top),
+    inset 0 -1px 0 var(--glass-bottom),
+    inset 0 0 24px rgba(255, 255, 255, 0.03),
+    var(--glass-shadow);
+  transition: background-color var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease),
+    border-color var(--dur-2) var(--ease),
+    transform var(--dur-1) var(--ease-spring);
+}
+
+/* A refraction band: the edge of real glass bends light inward, which reads
+   as a faint bright outline just inside the border. */
+body[data-skin="glass"] .sidebar::after,
+body[data-skin="glass"] .player::after,
+body[data-skin="glass"] .panel::after,
+body[data-skin="glass"] .deck::after,
+body[data-skin="glass"] .wave::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 1.5px 0.5px rgba(255, 255, 255, 0.14);
+  opacity: 0.9;
+}
+body[data-skin="glass"][data-theme="light"] .sidebar::after,
+body[data-skin="glass"][data-theme="light"] .player::after,
+body[data-skin="glass"][data-theme="light"] .panel::after,
+body[data-skin="glass"][data-theme="light"] .deck::after {
+  box-shadow: inset 0 0 1.5px 0.5px rgba(255, 255, 255, 0.8);
+}
+
+/* Interactive glass: a pressed pane compresses and deepens, exactly like the
+   .interactive() glass effect in iOS 26. */
+body[data-skin="glass"] .card-opt:active,
+body[data-skin="glass"] .deck:active {
+  transform: scale(0.99);
+  box-shadow:
+    inset 0 1px 0 var(--glass-top),
+    inset 0 -1px 0 var(--glass-bottom),
+    inset 0 0 32px rgba(255, 255, 255, 0.05),
+    0 12px 30px rgba(0, 0, 0, 0.36);
+}
+body[data-skin="glass"] .card-opt:hover {
+  background-color: color-mix(in srgb, var(--glass-body) 78%, #fff 8%);
+}
+
+/* Glass buttons sit slightly proud of their pane. */
+body[data-skin="glass"] .btn,
+body[data-skin="glass"] .seg {
+  position: relative;
+  border: 1px solid var(--glass-edge);
+  background: color-mix(in srgb, var(--glass-body) 70%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 var(--glass-top),
+    inset 0 -1px 0 var(--glass-bottom);
+  transition:
+    transform var(--dur-1) var(--ease-spring),
+    background-color var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
+}
+body[data-skin="glass"] .btn:active,
+body[data-skin="glass"] .seg:active {
+  transform: scale(var(--press));
+  box-shadow:
+    inset 0 1px 0 var(--glass-top),
+    inset 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+body[data-skin="glass"] .btn--primary {
+  background: color-mix(in srgb, var(--accent) 88%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, #fff 18%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 6px 18px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+body[data-skin="glass"] .seg.is-active {
+  background: var(--glass-top);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+/* In the full player the lyrics are bare text, so the glass material must
+   not wrap them in a pane there. */
+body[data-skin="glass"] .now .lyrics {
+  background: none;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 0;
+}
+
+/* The rail and the player are floating panes with the same radius on all
+   four corners; the shell already supplies their margins. */
+body[data-skin="glass"] .sidebar {
+  border-radius: var(--glass-r);
+}
+
+body[data-skin="glass"] .player {
+  border-radius: var(--glass-r);
+}
+
+/* Floating panes inside the content get the full radius. */
+body[data-skin="glass"] .panel,
+body[data-skin="glass"] .deck,
+body[data-skin="glass"] .wave,
+body[data-skin="glass"] .card-opt,
+body[data-skin="glass"] .searchbar,
+body[data-skin="glass"] .eq-drawer,
+body[data-skin="glass"] .modal__card {
+  border-radius: var(--glass-r);
+}
+
+body[data-skin="glass"] .card-opt,
+body[data-skin="glass"] .searchbar {
+  border-radius: var(--glass-r-sm);
+}
+
+/* ------------------------------------------------------------ navigation */
+body[data-skin="glass"] .nav__item {
+  border: 1px solid transparent;
+  border-radius: var(--glass-r-xs);
+}
+body[data-skin="glass"] .nav__item.is-active {
+  background: var(--glass-top);
+  border-color: var(--glass-edge);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+/* -------------------------------------------------------------- controls */
+body[data-skin="glass"] .iconbtn,
+body[data-skin="glass"] .btn,
+body[data-skin="glass"] .winbtn,
+body[data-skin="glass"] .toggle,
+body[data-skin="glass"] .seg {
+  border-radius: var(--glass-r-xs);
+}
+
+body[data-skin="glass"] .btn {
+  background: var(--glass-body);
+  border: 1px solid var(--glass-edge);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 var(--glass-top),
+    inset 0 -1px 0 var(--glass-bottom);
+}
+
+body[data-skin="glass"] .btn--primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18);
+}
+
+body[data-skin="glass"] .seg.is-active {
+  background: var(--glass-top);
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+body[data-skin="glass"][data-theme="light"] .seg.is-active {
+  background: rgba(21, 24, 29, 0.9);
+  color: #f7f8fa;
+}
+
+body[data-skin="glass"] .segs {
+  background: rgba(0, 0, 0, 0.14);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--glass-r-sm);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+body[data-skin="glass"][data-theme="light"] .segs {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+/* ------------------------------------------------------------ transport */
+body[data-skin="glass"] .playbtn {
+  background: var(--glass-top);
+  color: #14171b;
+  border-radius: 50%;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+body[data-skin="glass"][data-theme="light"] .playbtn {
+  background: #171b21;
+  color: #f7f8fa;
+}
+
+/* --------------------------------------------------------------- tracks */
+body[data-skin="glass"] .track,
+body[data-skin="glass"] .row {
+  border-radius: var(--glass-r-xs);
+  border: 1px solid transparent;
+}
+body[data-skin="glass"] .track:hover,
+body[data-skin="glass"] .row:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--glass-edge);
+}
+body[data-skin="glass"] .track.is-playing,
+body[data-skin="glass"] .row.is-playing {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+/* ------------------------------------------------------------- the cover */
+body[data-skin="glass"] .artifact__cover {
+  border-radius: var(--glass-r);
+  border: 1px solid var(--glass-edge);
+  box-shadow:
+    0 28px 70px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 var(--glass-top);
+}
+
+/* --------------------------------------------------------- empty state */
+body[data-skin="glass"] .stage__intro {
+  border-radius: var(--glass-r);
+  padding: var(--s-24) var(--s-28);
+  background: var(--glass-body);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid var(--glass-edge);
+  box-shadow:
+    inset 0 1px 0 var(--glass-top),
+    inset 0 -1px 0 var(--glass-bottom);
+}
+
+/* Lyrics scroll fades at the edges instead of clipping hard. */
+body[data-skin="glass"] .lyrics__body {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 8%, #000 88%, transparent 100%);
+}
+
+/* The full player gets the same material around its own content. */
+body[data-skin="glass"] .now {
+  border-radius: var(--glass-r);
+}

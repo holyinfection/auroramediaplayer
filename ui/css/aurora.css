@@ -1,0 +1,846 @@
+/* Aurora additions: source marks, the wave view, the dropzone, the full
+   player, word-level lyrics and the equalizer presets.
+   One rule set per block, all built from the tokens. */
+
+/* ------------------------------------------------------------ titlebar */
+/* The frameless window keeps its own controls; the native ones are off.
+   This bar is the only set, so nothing doubles up. */
+
+/* -------------------------------------------------------------- sources */
+/* The three service marks sit in one horizontal row at the foot of the
+   rail: lit icon = the service works, grey = unusable, amber = SoundCloud
+   is going straight to the network instead of the app's proxy. */
+.sources {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-6);
+  padding: var(--s-4) 0;
+  width: 100%;
+}
+
+.source-mark {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border-radius: var(--r-8);
+  color: var(--ink-3);
+  background: transparent;
+  transition: color var(--dur-2) var(--ease), background var(--dur-2) var(--ease);
+}
+
+/* The official service marks are painted as a mask, so the icon takes the
+   status colour from the parent and stays crisp at any size. */
+.source-mark__mask {
+  display: block;
+  width: 18px;
+  height: 18px;
+  background-color: currentColor;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  transition: background-color var(--dur-2) var(--ease), opacity var(--dur-2) var(--ease);
+}
+.source-mark__mask[data-mask="yandex"] {
+  -webkit-mask-image: url("../img/yandex.svg");
+  mask-image: url("../img/yandex.svg");
+}
+.source-mark__mask[data-mask="soundcloud"] {
+  -webkit-mask-image: url("../img/soundcloud.svg");
+  mask-image: url("../img/soundcloud.svg");
+}
+.source-mark__mask[data-mask="youtube"] {
+  -webkit-mask-image: url("../img/youtube.svg");
+  mask-image: url("../img/youtube.svg");
+}
+
+/* A source that works is lit green. SoundCloud going straight out gets
+   amber, because it is not on the app's proxy. A grey mark means the
+   source is not usable right now. */
+.source-mark[data-state="ok"] {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+.source-mark[data-state="direct"] {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+.source-mark[data-state="off"] { color: var(--ink-3); }
+.source-mark[data-state="off"] .source-mark__mask { opacity: 0.45; }
+
+/* ----------------------------------------------------------- my wave */
+.wave {
+  display: grid;
+  grid-template-columns: minmax(280px, 420px) 1fr;
+  align-items: center;
+  gap: var(--s-40);
+  padding: var(--s-32) var(--s-40);
+  border: 1px solid var(--line);
+  border-radius: var(--r-18);
+  background: var(--surface-1);
+  min-height: 420px;
+}
+
+.wave__visual {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  max-width: 420px;
+}
+.wave__rings { position: absolute; inset: 0; display: grid; place-items: center; }
+.wave__rings span {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+}
+.wave__rings span:nth-child(1) { width: 42%; height: 42%; }
+.wave__rings span:nth-child(2) { width: 62%; height: 62%; opacity: 0.7; }
+.wave__rings span:nth-child(3) { width: 82%; height: 82%; opacity: 0.4; }
+.wave__rings span:nth-child(4) { width: 100%; height: 100%; opacity: 0.2; }
+
+.wave__core {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.wave__core svg { width: 44%; height: 44%; }
+
+.wave__copy { display: flex; flex-direction: column; gap: var(--s-12); max-width: 46ch; }
+.wave__eyebrow {
+  font-size: var(--t-11);
+  font-weight: 600;
+  color: var(--ink-3);
+  letter-spacing: 0.04em;
+}
+.wave__title { font-size: var(--t-36); font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+.wave__lead { font-size: var(--t-14); color: var(--ink-2); line-height: 1.5; }
+.wave__actions { margin-top: var(--s-8); }
+.wave__note { font-size: var(--t-12); color: var(--ink-3); }
+
+/* --------------------------------------------------------- wallpaper */
+.dropzone {
+  display: flex;
+  align-items: center;
+  gap: var(--s-14, 14px);
+  width: 100%;
+  padding: var(--s-16);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-12);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  text-align: left;
+  transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+}
+.dropzone:hover { border-color: var(--ink-3); background: var(--surface-hover); }
+.dropzone__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: var(--r-8);
+  background: var(--surface-3);
+  color: var(--ink-2);
+}
+.dropzone__icon [data-icon] { width: 18px; height: 18px; }
+.dropzone__icon [data-icon] svg { width: 100%; height: 100%; }
+.dropzone__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dropzone__title { font-size: var(--t-13); font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dropzone__hint { font-size: var(--t-11); color: var(--ink-3); }
+.dropzone__clear {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--r-6);
+  color: var(--ink-3);
+}
+.dropzone__clear:hover { background: var(--surface-3); color: var(--ink); }
+.dropzone__clear [data-icon] { width: 14px; height: 14px; }
+.dropzone__clear [data-icon] svg { width: 100%; height: 100%; }
+
+/* --------------------------------------------------------- accent pick */
+.accent-row { display: flex; align-items: center; gap: var(--s-12); }
+
+.accent-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-10);
+  padding: var(--s-6) var(--s-12) var(--s-6) var(--s-6);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease);
+}
+.accent-custom:hover { border-color: var(--ink-3); }
+.accent-custom input[type="color"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.accent-custom__well {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+.accent-custom__label { font-size: var(--t-13); font-weight: 600; color: var(--ink-2); }
+
+/* ------------------------------------------------------- full player */
+/* The now-playing screen fills the window and both the player bar and the
+   sidebar are gone, the way Yandex Music and Spotify do it. */
+body.is-now .player { display: none; }
+body.is-now .sidebar { display: none; }
+body.is-now .main { padding-bottom: 0; }
+body.is-now .titlebar { border-bottom-color: transparent; }
+
+/* With the rail hidden the main column takes the whole width. */
+body.is-now .body { grid-template-columns: 1fr; }
+
+/* The old stage grid was two columns for a cover plus a side panel. The
+   player now lays out its own content, so the wrapper must be a plain
+   block or it squeezes the info column to nothing. */
+.view[data-view="now"] { height: 100%; }
+
+.stage { height: 100%; display: flex; flex-direction: column; }
+
+.stage__content {
+  position: relative;
+  display: block;
+  height: 100%;
+  animation: none;
+}
+
+.stage__close {
+  position: absolute;
+  top: var(--s-16);
+  right: var(--s-16);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.stage__close:hover { background: var(--surface-hover); color: var(--ink); }
+.stage__close [data-icon] { width: 16px; height: 16px; }
+.stage__close [data-icon] svg { width: 100%; height: 100%; }
+
+.stage__content { position: relative; height: 100%; }
+
+/* ----------------------------------------------------------- the artist */
+/* Artist chips sit above the search results and lead into the artist page. */
+.artists-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-8);
+  margin-bottom: var(--s-16);
+}
+.artist-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 5px var(--s-12) 5px 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-1);
+  transition: border-color var(--dur-2) var(--ease), background var(--dur-2) var(--ease),
+    transform var(--dur-1) var(--ease-spring);
+}
+.artist-chip:hover { border-color: var(--line-strong); background: var(--surface-2); }
+.artist-chip:active { transform: scale(var(--press)); }
+.artist-chip__av {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--surface-3);
+  flex: none;
+}
+.artist-chip__av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.artist-chip__name { font-size: var(--t-13); font-weight: 560; color: var(--ink); white-space: nowrap; }
+
+.artist-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--s-20);
+  margin-bottom: var(--s-20);
+}
+.artist-hero__portrait {
+  width: 104px;
+  height: 104px;
+  flex: none;
+  border-radius: var(--r-18);
+  overflow: hidden;
+  background: var(--surface-3);
+  box-shadow: var(--shadow);
+}
+.artist-hero__portrait img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.artist-hero__copy { display: flex; flex-direction: column; gap: var(--s-6); min-width: 0; }
+.artist-hero__title {
+  margin: 0;
+  font-size: var(--t-28);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+.artist-hero__genres { font-size: var(--t-13); color: var(--ink-3); }
+
+/* Tabs under the hero. */
+.tabs {
+  display: flex;
+  gap: var(--s-4);
+  margin-bottom: var(--s-16);
+  border-bottom: 1px solid var(--line);
+}
+.tab {
+  padding: 8px 2px;
+  margin-bottom: -1px;
+  font-size: var(--t-13);
+  font-weight: 560;
+  color: var(--ink-3);
+  border-bottom: 2px solid transparent;
+  transition: color var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease);
+}
+.tab + .tab { margin-left: var(--s-20); }
+.tab:hover { color: var(--ink-2); }
+.tab.is-active { color: var(--ink); border-bottom-color: var(--accent); }
+
+/* Albums and releases. */
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--s-16);
+}
+.album-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+  text-align: left;
+  min-width: 0;
+}
+.album-card__cover {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--r-12);
+  overflow: hidden;
+  background: var(--surface-3);
+}
+.album-card__cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.album-card__title {
+  font-size: var(--t-13);
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.album-card__meta { font-size: var(--t-12, 12px); color: var(--ink-3); }
+.album-card:active .album-card__cover { transform: scale(0.98); }
+
+/* ------------------------------------------------------------- the wave */
+/* Four stations as cards. Each one is a door, not a paragraph. */
+.waves {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s-12);
+  margin-bottom: var(--s-24);
+}
+
+.wave-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-8);
+  padding: var(--s-20);
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: var(--r-14);
+  background: color-mix(in srgb, var(--surface-1) 70%, transparent);
+  /* The note sits on the bottom edge on every card, so a longer note does not
+     leave one card visually taller than its neighbours. */
+  min-height: 128px;
+  transition: border-color var(--dur-2) var(--ease), background var(--dur-2) var(--ease),
+    transform var(--dur-1) var(--ease-spring);
+}
+.wave-card__note { margin-top: auto; }
+.wave-card:hover { border-color: var(--line-strong); background: var(--surface-2); }
+.wave-card:active { transform: scale(0.985); }
+.wave-card.is-active {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-1));
+}
+.wave-card.is-loading { opacity: 0.6; pointer-events: none; }
+
+.wave-card__mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-10);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.wave-card__mark [data-icon] { width: 18px; height: 18px; }
+.wave-card__mark svg { width: 100%; height: 100%; }
+
+.wave-card__title { font-size: var(--t-16); font-weight: 650; color: var(--ink); }
+.wave-card__note { font-size: var(--t-13); line-height: 1.4; color: var(--ink-3); }
+
+.wave-result { margin-top: var(--s-8); }
+
+/* --------------------------------------------------------- visualizer */
+/* The canvas sits behind the shell so the bars read as light spilling out
+   from the window edge, not as another panel. */
+.edgeviz {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  display: block;
+}
+
+.viz-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  flex-wrap: wrap;
+}
+.viz-colors { display: flex; align-items: center; gap: var(--s-8); }
+.viz-swatch {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+  transition: transform var(--dur-1) var(--ease-spring), box-shadow var(--dur-2) var(--ease);
+}
+.viz-swatch:active { transform: scale(0.9); }
+.viz-swatch[data-viz-color="accent"] { background: var(--accent); }
+.viz-swatch[data-viz-color="warm"] { background: #e0a45e; }
+.viz-swatch[data-viz-color="cool"] { background: #7aa3c2; }
+.viz-swatch[data-viz-color="mono"] { background: #9aa1ab; }
+.viz-swatch--custom {
+  overflow: hidden;
+  background: conic-gradient(#e0a45e, #7aa3c2, #b58ac4, #e0a45e);
+}
+.viz-swatch--custom input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+}
+.viz-swatch.is-active {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-16);
+}
+.switch-row__copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.switch-row__title { font-size: var(--t-14); font-weight: 560; color: var(--ink); }
+.switch-row__note { font-size: var(--t-12, 12px); color: var(--ink-3); }
+
+.field__note {
+  margin: var(--s-6) 0 0;
+  font-size: var(--t-12, 12px);
+  color: var(--ink-3);
+}
+
+/* ------------------------------------------------------- page headers */
+/* A heading with a back arrow reads as one unit; the count and the play
+   button hold the right edge. */
+/* Lists of tracks get a faint ground so each row reads as a band instead of
+   floating on the page, and adjacent rows are separated by a hairline. */
+.results--list {
+  gap: 0;
+  background: color-mix(in srgb, var(--surface-1) 55%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--r-14);
+  padding: var(--s-6);
+  overflow: hidden;
+}
+.results--list .row + .row { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+
+.page-head__lead { display: flex; align-items: center; gap: var(--s-12); min-width: 0; }
+.page-head__side { display: flex; align-items: center; gap: var(--s-12); }
+.page-head__lead .page-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backbtn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-8);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.backbtn:hover { background: var(--surface-hover); color: var(--ink); }
+.backbtn [data-icon] { width: 16px; height: 16px; }
+.backbtn [data-icon] svg { width: 100%; height: 100%; }
+
+/* Two columns: the cover and everything about the track on the left, the
+   words alone on the right. */
+.now {
+  display: grid;
+  grid-template-columns: minmax(300px, 460px) minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--s-56, 56px);
+  height: 100%;
+  padding: var(--s-24) var(--s-48, 48px) var(--s-24) var(--s-48, 48px);
+}
+
+.now__left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-20);
+  min-height: 0;
+  min-width: 0;
+}
+
+.now__art { flex: none; }
+.now .artifact__cover {
+  /* A square, sized by the shorter side of the space it has, so the cover
+     never turns into a rectangle on a wide window. */
+  width: min(100%, 44vh);
+  aspect-ratio: 1;
+  border-radius: var(--r-18, 18px);
+  overflow: hidden;
+  background: var(--surface-3);
+  box-shadow: var(--shadow-lg, 0 24px 60px rgba(0, 0, 0, 0.45));
+}
+.now .artifact__cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.now__meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+  min-width: 0;
+}
+
+/* Long titles and album names wrap on word boundaries, never mid-word. */
+.now__meta .artifact__source,
+.now__meta .artifact__title,
+.now__meta .now__artist,
+.now__meta .artifact__album {
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: none;
+}
+.now__meta .artifact__title { margin: 0; font-size: var(--t-28); line-height: 1.15; letter-spacing: -0.02em; }
+.now__meta .artifact__album { line-height: 1.4; }
+
+/* The artist is a link into their page, so it is a button that reads as text. */
+.now__artist {
+  align-self: flex-start;
+  padding: 0;
+  font: inherit;
+  font-size: var(--t-14);
+  color: var(--ink-2);
+  text-align: left;
+  border-radius: var(--r-4, 4px);
+  transition: color var(--dur-1) var(--ease);
+}
+.now__artist:hover { color: var(--accent); }
+.now__artist[data-disabled="true"] { pointer-events: none; }
+
+.now__transport {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-16);
+  margin-top: auto;
+  padding-top: var(--s-8);
+}
+.now__transport .transport {
+  justify-content: flex-start;
+  gap: var(--s-16);
+}
+.now__transport .timeline { width: 100%; }
+.now__transport .timeline .scale { flex: 1; }
+
+.now__actions { display: flex; align-items: center; gap: var(--s-8); flex-wrap: wrap; }
+.now__actions .btn { white-space: nowrap; }
+
+/* Right column: bare words, nothing framing them. */
+.now__lyrics {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  /* The words are centred in their column and the active line sits in the
+     middle of the screen. */
+  justify-content: center;
+}
+.now .lyrics {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  background: none;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 0;
+}
+.now .lyrics__body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Room above and below so the first and last line can still reach the
+     centre of the screen. */
+  padding: 42vh 0;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 16%, #000 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16%, #000 84%, transparent 100%);
+}
+.now .lyrics__body::-webkit-scrollbar { width: 0; height: 0; }
+
+/* --------------------------------------------------- word highlight */
+/* The highlight fills each word left to right like water rising in a glass,
+   driven by --p (0..1) from the lyric ticker. Lines that are not the current
+   one sit back slightly out of focus. */
+.lyric-line {
+  display: block;
+  width: 100%;
+  font-size: var(--t-22, 22px);
+  font-weight: 650;
+  line-height: 1.42;
+  letter-spacing: -0.01em;
+  color: var(--ink-3);
+  padding: var(--s-10) 0;
+  text-align: left;
+  /* Neighbouring lines sit back a touch: soft enough to read the shape of
+     the song, blurred enough that the current line clearly leads. */
+  filter: blur(1.6px);
+  opacity: 0.42;
+  transform: scale(0.97);
+  transform-origin: left center;
+  transition: filter 400ms var(--ease), opacity 400ms var(--ease),
+    color 300ms var(--ease), transform 400ms var(--ease), font-size 400ms var(--ease);
+}
+.lyric-line.is-active {
+  color: var(--ink);
+  filter: none;
+  opacity: 1;
+  transform: scale(1);
+  font-size: var(--t-28, 28px);
+}
+.lyric-line.is-past { color: var(--ink-2); }
+
+.lyric-word {
+  position: relative;
+  display: inline;
+  background-image: linear-gradient(
+    90deg,
+    var(--accent) 0 var(--p, 0%),
+    currentColor var(--p, 0%) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  /* Fast enough to feel liquid, slow enough not to flicker between words. */
+  transition: background-image 90ms linear;
+}
+
+/* The space tokens keep their width but must still allow a line break,
+   otherwise a long line runs off the edge instead of wrapping. */
+.lyric-word--space { white-space: pre-wrap; }
+
+.lyrics__plain {
+  font-size: var(--t-16, 16px);
+  line-height: 1.65;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+
+/* ------------------------------------------------------ eq presets */
+/* The player's equalizer has no header and no switch: the preset row is the
+   whole control, and "Ровно" is the off state. */
+.eq-drawer--bare {
+  padding: var(--s-12);
+  width: 318px;
+}
+.eq-drawer--bare .eq-presets {
+  padding: 0 0 var(--s-10);
+}
+.eq-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--s-6);
+  padding: var(--s-12) var(--s-16) 0;
+}
+.eq-presets .seg {
+  height: 28px;
+  font-size: var(--t-12);
+  border-radius: var(--r-6);
+}
+
+/* With the equalizer off the bands are inert, so they are dimmed and the
+   preset row stops looking selected. */
+.eq-presets .seg { color: var(--ink-2); }
+.eq-presets .seg.is-active {
+  background: var(--surface-3);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.eq-drawer[data-enabled="false"] .eq-presets .seg.is-active {
+  background: transparent;
+  color: var(--ink-2);
+  box-shadow: none;
+  opacity: 0.7;
+}
+body[data-skin="glass"] .eq-presets .seg.is-active {
+  background: var(--glass-top);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+body[data-skin="glass"] .eq-drawer[data-enabled="false"] .eq-presets .seg.is-active {
+  background: transparent;
+  box-shadow: none;
+}
+
+.eq-drawer[data-enabled="false"] .equalizer { opacity: 0.55; }
+.eq-drawer[data-enabled="false"] .equalizer input { pointer-events: none; }
+
+.eq-drawer__head-side { display: flex; align-items: center; gap: var(--s-10); }
+.eq-drawer__state { font-size: var(--t-11); }
+.eq-drawer__foot { display: none; }
+
+/* --------------------------------------------------------- misc fixes */
+/* The search field: the magnifier and the Enter hint were sitting on
+   different baselines. Pin both to the centre line. */
+.searchbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+}
+.searchbar__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ink-3);
+}
+.searchbar__icon [data-icon] { width: 18px; height: 18px; }
+.searchbar__icon [data-icon] svg { width: 100%; height: 100%; }
+.searchbar input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  line-height: 22px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-14);
+}
+.searchbar .kbd {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  font-size: var(--t-11);
+  line-height: 1;
+}
+
+/* Playlist rows: real buttons instead of the word "удалить". The layout
+   itself lives in components.css next to the other row styles. */
+.playlist-row__actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease);
+}
+.playlist-row:hover .playlist-row__actions { opacity: 1; }
+
+/* The playlists page uses a list of full-width rows, not the card grid the
+   search results use, so each playlist reads as one line with its controls
+   on the right. */
+[data-playlists-results] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-6);
+  max-width: 760px;
+}
+
+/* The controls are always visible: hiding them behind hover left a wide
+   empty strip with no sign that anything could be done. */
+.pl-card__actions { opacity: 1; }
+
+.iconbtn--sm { width: 26px; height: 26px; }
+.iconbtn--sm [data-icon] { width: 14px; height: 14px; }
+.iconbtn--sm [data-icon] svg { width: 100%; height: 100%; }
+.iconbtn--danger:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+
+/* The bar can be clicked anywhere to open the player. */
+.player__grip {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 18px;
+  border-radius: 999px;
+  color: var(--ink-3);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease), color var(--dur-1) var(--ease);
+}
+.player:hover .player__grip { opacity: 1; }
+.player__grip:hover { color: var(--ink); }
+.player__grip [data-icon] { width: 14px; height: 14px; }
+.player__grip [data-icon] svg { width: 100%; height: 100%; }
+.player { position: relative; }
+.player__track[data-action="open-now"] { cursor: pointer; }
+
+/* The bar's EQ button shows when the panel is open. */
+.iconbtn.is-active { color: var(--accent); background: var(--accent-soft); }
+
+@media (max-width: 1080px) {
+  .wave { grid-template-columns: 1fr; gap: var(--s-24); }
+  .wave__visual { max-width: 260px; margin: 0 auto; }
+  .now { grid-template-columns: 1fr; gap: var(--s-24); }
+  .now .artifact__cover { max-width: 320px; }
+}

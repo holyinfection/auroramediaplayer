@@ -1,0 +1,121 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+/* an element with [hidden] must never be displayed, whatever layout the
+   component sets for it */
+[hidden] { display: none !important; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--t-14);
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.42; }
+img, svg { display: block; max-width: 100%; }
+input[type="search"]::-webkit-search-cancel-button { display: none; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-4);
+}
+
+::selection { background: var(--accent-soft); color: var(--ink); }
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-12);
+  letter-spacing: -0.01em;
+}
+
+.dim { color: var(--ink-3); }
+
+.kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 5px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--r-4);
+  color: var(--ink-3);
+  background: var(--surface-1);
+}
+
+/* scrollbars: thin, quiet */
+* { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--ink-3); background-clip: content-box; }
+
+/* wallpaper layer */
+.wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: var(--bg);
+  overflow: hidden;
+}
+.wallpaper__media,
+.wallpaper video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.02);
+}
+.wallpaper__tint {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  opacity: var(--wallpaper-dim, 0.45);
+  transition: opacity var(--dur-2) var(--ease);
+}
+/* The media layer belongs to the wallpaper theme only. Hiding it here means
+   switching to dark or gradient never leaves the old picture behind. */
+body[data-theme="dark"] .wallpaper__media,
+body[data-theme="light"] .wallpaper__media,
+body[data-theme="gradient"] .wallpaper__media { display: none; }
+body[data-theme="dark"] .wallpaper__tint,
+body[data-theme="light"] .wallpaper__tint,
+body[data-theme="gradient"] .wallpaper__tint { opacity: 0; }
+
+body[data-theme="gradient"] .wallpaper {
+  background: linear-gradient(
+    168deg,
+    var(--grad-1, #1b1a18) 0%,
+    var(--grad-2, #3a2f24) 52%,
+    var(--grad-3, #0f1012) 100%
+  );
+}
+
+/* one entrance, short */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.shell {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: var(--titlebar-h) 1fr var(--player-h);
+  height: 100vh;
+}

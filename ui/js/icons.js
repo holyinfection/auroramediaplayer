@@ -1,0 +1,74 @@
+// icons: one line set, 16-18px, 1.5 stroke. No emoji anywhere.
+
+const paths = {
+  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  heart: '<path d="M12 20s-7.2-4.4-7.2-9.4A4.1 4.1 0 0 1 12 8a4.1 4.1 0 0 1 7.2 2.6C19.2 15.6 12 20 12 20Z"/>',
+  list: '<path d="M4 7h16M4 12h16M4 17h10"/>',
+  sliders: '<path d="M6 4v6M6 14v6M12 4v10M12 18v2M18 4v2M18 10v10"/><circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="16" r="1.8"/><circle cx="18" cy="8" r="1.8"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.6-4.6 3.2 3.2 2.6-2.6L20 17"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.7-6"/><path d="M20 4v5h-5"/>',
+  // Transport: the bar sits on the side the track moves toward.
+  prev: '<path d="M6 5v14"/><path d="M19 5.6v12.8L9.4 12 19 5.6Z" fill="currentColor" stroke="none"/>',
+  next: '<path d="M18 5v14"/><path d="M5 5.6v12.8L14.6 12 5 5.6Z" fill="currentColor" stroke="none"/>',
+  play: '<path d="M8 5.2v13.6L19 12 8 5.2Z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M8.5 5h3v14h-3zM14 5h3v14h-3z" fill="currentColor" stroke="none"/>',
+  spinner: '<path d="M12 3a9 9 0 1 0 9 9" fill="none"/>',
+  volume: '<path d="M4 9.5h3L12 5v14L7 14.5H4z" fill="currentColor" stroke="none"/><path d="M16 9a4.2 4.2 0 0 1 0 6"/><path d="M18.6 6.6a7.6 7.6 0 0 1 0 10.8"/>',
+  mute: '<path d="M4 9.5h3L12 5v14L7 14.5H4z" fill="currentColor" stroke="none"/><path d="m16 9.5 4.5 5M20.5 9.5l-4.5 5"/>',
+  text: '<path d="M5 6h14M5 12h10M5 18h7"/>',
+  trash: '<path d="M4.5 7h15M9 7V4.8h6V7M6.5 7l.9 12.2h9.2L17.5 7"/>',
+  folder: '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.2l2 2.4h7.8a2 2 0 0 1 2 2v6.6a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/>',
+  external: '<path d="M13.5 4.5H20v6.5M20 4.5l-8.4 8.4"/><path d="M18 14v4.2a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 18.2V7.8A1.8 1.8 0 0 1 5.8 6H10"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+
+  // Repeat: arrows that loop. The "one" variant gets a small 1 inside.
+  repeat: '<path d="M4 9.2A3.2 3.2 0 0 1 7.2 6H18"/><path d="m15.4 3.4 2.6 2.6-2.6 2.6"/><path d="M20 14.8A3.2 3.2 0 0 1 16.8 18H6"/><path d="m8.6 20.6-2.6-2.6 2.6-2.6"/>',
+  repeatOne: '<path d="M4 9.2A3.2 3.2 0 0 1 7.2 6H18"/><path d="m15.4 3.4 2.6 2.6-2.6 2.6"/><path d="M20 14.8A3.2 3.2 0 0 1 16.8 18H6"/><path d="m8.6 20.6-2.6-2.6 2.6-2.6"/><path d="M11 10.6h1.4v4.4" stroke-width="1.3"/>',
+  shuffle: '<path d="M17 4.6 20 7.5l-3 2.9"/><path d="M17 13.6l3 2.9-3 2.9"/><path d="M4 7.5h3.4c1.4 0 2.4.8 3.2 2l2.8 5c.8 1.2 1.8 2 3.2 2H20"/><path d="M4 16.5h3.4c1.4 0 2.4-.8 3.2-2"/><path d="M13.4 9.5c.8-1.2 1.8-2 3.2-2H20"/>',
+
+  // Wave: the continuous radio-style stream.
+  wave: '<path d="M3 12h1.6M6.4 8.6v6.8M9.4 5.6v12.8M12.4 8.2v7.6M15.4 6.4v11.2M18.4 9.4v5.2M21.4 11v2"/>',
+
+  // The bar that opens the full player.
+  chevronUp: '<path d="m6 14.5 6-6 6 6"/>',
+  chevronDown: '<path d="m6 9.5 6 6 6-6"/>',
+  chevronLeft: '<path d="m14.5 6-6 6 6 6"/>',
+
+  // Source marks, drawn as simple glyphs instead of brand logos.
+  yandexMark: '<circle cx="12" cy="12" r="8.4"/><path d="M13.6 6.6v10.8M13.6 6.6c2.2 0 3.4 1.5 3.4 3.4s-1.2 3.4-3.4 3.4h0"/>',
+  soundcloudMark: '<path d="M3.6 15.4a2.4 2.4 0 0 1 2.4-2.4M7.2 15.4v-4a1.9 1.9 0 0 1 3.8 0v4M11.4 15.4V9.2a1.9 1.9 0 0 1 3.8 0v6.2"/><path d="M15.8 15.4a3 3 0 0 1 3-3 3 3 0 0 1 2.8 1.9 3 3 0 0 1-2.8 4.1H6"/>',
+  youtubeMark: '<rect x="3.4" y="6.4" width="17.2" height="11.2" rx="3.6"/><path d="M10.6 9.8 15 12l-4.4 2.2z" fill="currentColor" stroke="none"/>',
+};
+
+export function icon(name) {
+  const body = paths[name] || paths.disc;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+
+export function hydrateIcons(root = document) {
+  root.querySelectorAll('[data-icon]').forEach((node) => {
+    const name = node.dataset.icon;
+    if (!name) return;
+    if (node.dataset.iconRendered === name) return;
+    node.innerHTML = icon(name);
+    node.dataset.iconRendered = name;
+  });
+  root.querySelectorAll('[data-icon-set]').forEach((node) => {
+    node.innerHTML = icon(node.dataset.iconSet);
+  });
+}
+
+export const SOURCE_LABEL = {
+  yandex: 'Яндекс Музыка',
+  soundcloud: 'SoundCloud',
+  youtube: 'YouTube Music',
+};
+
+export const SOURCE_ICON = {
+  yandex: 'yandexMark',
+  soundcloud: 'soundcloudMark',
+  youtube: 'youtubeMark',
+};

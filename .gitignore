@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Packaged output
+release/
+dist/
+out/
+
+# The bundled runtimes are ~310 MB and are not source: they travel as a
+# separate asset in a GitHub release. `npm run fetch-runtime` restores them.
+runtime/
+vendor/
+
+# Local data and secrets. The app keeps its own state in %APPDATA%\Aurora, but
+# a dev run can drop copies here, and those must never be committed.
+*.bin
+creds.bin
+likes.json
+playlists.json
+settings.json
+cache/
+covers/
+
+# Screenshots and audit output from the review passes
+shots/
+
+# Editor and OS noise
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.log
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/

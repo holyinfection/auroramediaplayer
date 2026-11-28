@@ -1,0 +1,112 @@
+{
+  "name": "aurora",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Локальный музыкальный плеер: Яндекс Музыка, SoundCloud и YouTube Music в одном окне",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "ui": "node tools/serve-ui.mjs",
+    "icon": "python tools/make-icon.py",
+    "dist": "electron-builder --win nsis",
+    "release": "electron-builder --win nsis --publish always",
+    "pack": "electron-builder --win --dir"
+  },
+  "devDependencies": {
+    "electron": "^38.8.6",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "local.aurora.player",
+    "productName": "Aurora",
+    "copyright": "Aurora",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "ui/**/*",
+      "service/**/*",
+      "build/icon.png",
+      "vendor/**/*",
+      "!service/_legacy/**",
+      "!**/__pycache__/**",
+      "!**/*.pyc"
+    ],
+    "asarUnpack": [
+      "service/**/*",
+      "ui/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "runtime/python",
+        "to": "python",
+        "filter": [
+          "python.exe",
+          "pythonw.exe",
+          "python3.dll",
+          "python312.dll",
+          "vcruntime140.dll",
+          "vcruntime140_1.dll",
+          "DLLs/**/*",
+          "Lib/**/*",
+          "!Lib/site-packages/pip/**/*",
+          "!Lib/site-packages/setuptools/**/*",
+          "!Lib/venv/**/*",
+          "!Lib/test/**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc"
+        ]
+      },
+      {
+        "from": "runtime/ffmpeg",
+        "to": "ffmpeg",
+        "filter": [
+          "ffmpeg.exe"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Aurora-${version}-setup.${ext}",
+      "requestedExecutionLevel": "asInvoker",
+      "publisherName": "Aurora"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "menuCategory": false,
+      "shortcutName": "Aurora",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "uninstallDisplayName": "Aurora",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "installerHeaderIcon": "build/icon.ico"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "holyinfection",
+        "repo": "auroramediaplayer",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

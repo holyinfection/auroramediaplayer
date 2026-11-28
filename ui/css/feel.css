@@ -1,0 +1,181 @@
+/* Feel: the press, the hover and the rounding.
+
+   iOS controls answer a touch with a small compression and a soft tint
+   rather than a colour swap, so every interactive thing here reacts the same
+   way. These rules are deliberately generic: they apply to both skins, and
+   the individual components only add their own colour. */
+
+/* ------------------------------------------------------------- rounding */
+/* Nothing in the shell is allowed a hard corner. Individual components set
+   their own radius when it matters; this is the floor. */
+.btn,
+.iconbtn,
+.playbtn,
+.seg,
+.chip,
+.kbd,
+.input,
+.searchbar,
+.row,
+.pl-card,
+.card-opt,
+.panel,
+.deck,
+.dropzone,
+.eq-drawer,
+.modal__card,
+.toggle,
+.winbtn,
+.nav__item,
+.playlist-row,
+.ghost-btn {
+  border-radius: var(--r-8);
+}
+
+.row { border-radius: var(--r-10); }
+.panel, .deck, .card-opt { border-radius: var(--r-14); }
+
+/* --------------------------------------------------------------- press */
+/* A quick squash on pointer-down, then a spring back. Transitions on
+   transform are separate from the colour transition so neither blocks the
+   other. */
+.btn,
+.iconbtn,
+.playbtn,
+.seg,
+.chip,
+.nav__item,
+.card-opt,
+.winbtn,
+.ghost-btn,
+.row__add,
+.pl-card__actions .iconbtn,
+.dropzone__clear,
+.stage__close,
+.player__grip,
+.toggle {
+  transition:
+    transform var(--dur-1) var(--ease-spring),
+    background-color var(--dur-2) var(--ease),
+    border-color var(--dur-2) var(--ease),
+    color var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease),
+    opacity var(--dur-2) var(--ease);
+  will-change: transform;
+}
+
+.btn:active,
+.iconbtn:active,
+.seg:active,
+.chip:active,
+.nav__item:active,
+.card-opt:active,
+.winbtn:active,
+.ghost-btn:active,
+.row__add:active,
+.pl-card__actions .iconbtn:active,
+.dropzone__clear:active,
+.stage__close:active,
+.player__grip:active {
+  transform: scale(var(--press));
+}
+
+/* The main transport is bigger, so it moves a little more. */
+.playbtn:active { transform: scale(0.92); }
+
+/* Rows compress along their own axis instead of shrinking the artwork. */
+.row:active { transform: scale(0.995); background: var(--surface-3); }
+.pl-card:active { transform: scale(0.995); }
+.dropzone:active { transform: scale(0.995); }
+.toggle:active { transform: scale(0.94); }
+
+/* -------------------------------------------------------- interactive */
+/* Hover only exists for pointers; touch devices get the press alone. */
+@media (hover: hover) {
+  .iconbtn:hover:not(:disabled) { background: var(--surface-hover); }
+  .nav__item:hover { background: var(--surface-hover); color: var(--ink); }
+  .seg:hover { color: var(--ink); }
+  .card-opt:hover { border-color: var(--line-strong); }
+}
+
+/* Keyboard focus gets a visible ring that follows the accent. */
+:where(.btn, .iconbtn, .playbtn, .seg, .nav__item, .card-opt, .row, .winbtn, .ghost-btn):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------- appearance */
+/* View changes fade and lift slightly, the way an iOS push settles. */
+.view:not([hidden]) {
+  animation: view-in var(--dur-3) var(--ease) both;
+}
+@keyframes view-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.995); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Panels that appear — the equalizer, menus — grow out of their anchor. */
+.eq-drawer:not([hidden]) {
+  animation: pop-in var(--dur-2) var(--ease-spring) both;
+  transform-origin: bottom right;
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.94) translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.modal:not([hidden]) .modal__card {
+  animation: modal-in var(--dur-3) var(--ease-spring) both;
+}
+@keyframes modal-in {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Toasts slide in from the edge. */
+.toast {
+  animation: toast-in var(--dur-3) var(--ease-spring) both;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateX(16px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The like button gives a small heartbeat instead of flipping silently. */
+.iconbtn.is-liked,
+[data-action="like-track"].is-liked {
+  color: var(--accent);
+}
+[data-action="like-track"].is-liked svg,
+.iconbtn.is-liked svg {
+  animation: heart-pop var(--dur-3) var(--ease-spring);
+}
+@keyframes heart-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.28); }
+  100% { transform: scale(1); }
+}
+
+/* Toggles travel with a spring rather than sliding linearly. */
+.toggle span {
+  transition: transform var(--dur-3) var(--ease-spring), background-color var(--dur-2) var(--ease);
+}
+
+/* Honour the system preference: no motion for anyone who asked for none. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+  .btn:active,
+  .iconbtn:active,
+  .playbtn:active,
+  .seg:active,
+  .nav__item:active {
+    transform: none;
+  }
+}

@@ -1,0 +1,23 @@
+/* standard skin: dense panels, hairline borders, quiet chrome */
+
+body[data-skin="standard"] .sidebar {
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+}
+
+body[data-skin="standard"] .player {
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+}
+
+body[data-skin="standard"] .lyrics {
+  background: none;
+}
+
+body[data-skin="standard"] .track.is-playing {
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+/* Light theme: keep the paper feeling, no glass */
+body[data-skin="standard"][data-theme="light"] .sidebar,
+body[data-skin="standard"][data-theme="light"] .player {
+  background: var(--surface-1);
+}

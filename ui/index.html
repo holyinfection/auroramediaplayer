@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Aurora</title>
+<link rel="stylesheet" href="css/tokens.css" />
+<link rel="stylesheet" href="css/base.css" />
+<link rel="stylesheet" href="css/layout.css" />
+<link rel="stylesheet" href="css/components.css" />
+<link rel="stylesheet" href="css/standard.css" />
+<link rel="stylesheet" href="css/glass.css" />
+<link rel="stylesheet" href="css/aurora.css" />
+<link rel="stylesheet" href="css/feel.css" />
+</head>
+<body data-skin="standard" data-theme="dark" data-view="search">
+  <div class="wallpaper" aria-hidden="true"><div class="wallpaper__tint"></div></div>
+<canvas class="edgeviz" data-edgeviz aria-hidden="true"></canvas>
+
+  <div class="shell">
+    <header class="titlebar">
+      <div class="titlebar__brand">
+        <svg class="mark" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M10 2.4 12.4 8.2 18.4 10 12.4 11.8 10 17.6 7.6 11.8 1.6 10 7.6 8.2Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+          <circle cx="10" cy="10" r="1.6" fill="currentColor"/>
+        </svg>
+        <span class="titlebar__name">Aurora</span>
+      </div>
+      <div class="titlebar__drag"></div>
+      <div class="titlebar__tools">
+        <button class="winbtn" data-window="minimize" aria-label="Свернуть">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+        </button>
+        <button class="winbtn" data-window="maximize" aria-label="Развернуть">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.8" y="2.8" width="6.4" height="6.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+        </button>
+        <button class="winbtn winbtn--close" data-window="close" aria-label="Закрыть">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.3 3.3 8.7 8.7M8.7 3.3 3.3 8.7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="body">
+      <aside class="sidebar">
+        <nav class="nav" aria-label="Разделы">
+          <button class="nav__item" data-goto="wave">
+            <span class="nav__icon" data-icon="wave"></span><span>Моя волна</span>
+          </button>
+          <button class="nav__item" data-goto="search">
+            <span class="nav__icon" data-icon="search"></span><span>Поиск</span>
+          </button>
+          <button class="nav__item" data-goto="likes">
+            <span class="nav__icon" data-icon="heart"></span><span>Мне нравится</span>
+          </button>
+          <button class="nav__item" data-goto="playlists">
+            <span class="nav__icon" data-icon="list"></span><span>Плейлисты</span>
+          </button>
+          <button class="nav__item" data-goto="settings">
+            <span class="nav__icon" data-icon="sliders"></span><span>Настройки</span>
+          </button>
+        </nav>
+
+        <div class="sidebar__section">
+          <div class="sidebar__label">Мои плейлисты</div>
+          <div class="playlist-list" data-playlist-list></div>
+          <button class="ghost-btn" data-action="new-playlist">
+            <span data-icon="plus"></span><span>Новый плейлист</span>
+          </button>
+        </div>
+
+        <div class="sidebar__foot">
+          <div class="sources" data-sources aria-label="Источники">
+            <div class="source-mark" data-source-row="yandex" data-state="off" role="img" aria-label="Яндекс Музыка">
+              <span class="source-mark__mask" data-mask="yandex"></span>
+            </div>
+            <div class="source-mark" data-source-row="soundcloud" data-state="off" role="img" aria-label="SoundCloud">
+              <span class="source-mark__mask" data-mask="soundcloud"></span>
+            </div>
+            <div class="source-mark" data-source-row="youtube" data-state="off" role="img" aria-label="YouTube Music">
+              <span class="source-mark__mask" data-mask="youtube"></span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <!-- ------------------------------------------------------- my wave -->
+        <section class="view" data-view="wave" hidden>
+          <header class="page-head">
+            <h2 class="page-title">Волна</h2>
+            <span class="page-head__hint" data-wave-station>станции по вашим лайкам</span>
+          </header>
+
+          <div class="waves" data-wave-list></div>
+
+          <div class="wave-result" data-wave-result hidden>
+            <div class="results results--list" data-wave-results></div>
+          </div>
+        </section>
+
+        <!-- ---------------------------------------------------- now playing -->
+        <section class="view" data-view="now" hidden>
+          <div class="stage" data-stage="empty">
+            <div class="stage__empty" data-stage-empty>
+              <div class="stage__intro">
+                <span class="stage__eyebrow">Aurora</span>
+                <h2 class="stage__title">Тишина</h2>
+                <p class="stage__lead">Выберите трек в поиске или в «Мне нравится».</p>
+                <div class="stage__actions">
+                  <button class="btn btn--primary" data-goto="search">Поиск</button>
+                  <button class="btn" data-goto="likes">Мне нравится</button>
+                </div>
+              </div>
+
+              <div class="deck" id="deck" data-deck></div>
+            </div>
+
+            <div class="stage__content" data-stage-content hidden>
+              <button class="stage__close" data-action="close-now" aria-label="Свернуть">
+                <span data-icon="chevronDown"></span>
+              </button>
+
+              <div class="now">
+                <!-- Left column: the cover carries everything about the track,
+                     with the transport anchored underneath it. -->
+                <div class="now__left">
+                  <div class="now__art">
+                    <div class="artifact__cover">
+                      <img data-now-cover alt="" />
+                      <div class="artifact__fallback" data-now-cover-fallback>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="now__meta">
+                    <div class="artifact__source" data-now-source>—</div>
+                    <h1 class="artifact__title" data-now-title>—</h1>
+                    <button class="now__artist" data-action="open-artist" data-now-artist>—</button>
+                    <div class="artifact__album" data-now-album></div>
+                  </div>
+
+                  <div class="now__transport">
+                    <div class="transport">
+                      <button class="iconbtn iconbtn--state is-off" data-action="cycle-repeat" aria-label="Повтор" title="Повтор выключен">
+                        <span data-icon="repeat" data-repeat-icon></span>
+                      </button>
+                      <button class="iconbtn" data-action="prev" aria-label="Предыдущий трек"><span data-icon="prev"></span></button>
+                      <button class="playbtn playbtn--lg" data-action="toggle" aria-label="Играть"><span data-icon="play" data-play-icon></span></button>
+                      <button class="iconbtn" data-action="next" aria-label="Следующий трек"><span data-icon="next"></span></button>
+                      <button class="iconbtn" data-action="toggle-eq" aria-label="Эквалайзер"><span data-icon="sliders"></span></button>
+                    </div>
+                    <div class="timeline">
+                      <span class="mono time" data-time-current>0:00</span>
+                      <div class="scale" data-scale>
+                        <div class="scale__rail"><div class="scale__fill" data-scale-fill></div><div class="scale__head" data-scale-head></div></div>
+                        <input type="range" class="scale__input" min="0" max="1000" value="0" step="1" data-seek aria-label="Позиция" />
+                      </div>
+                      <span class="mono time" data-time-total>0:00</span>
+                    </div>
+                    <div class="now__actions">
+                      <button class="btn btn--quiet" data-action="like-track"><span data-icon="heart"></span><span>В лайки</span></button>
+                      <button class="btn btn--quiet" data-action="add-to-playlist"><span data-icon="plus"></span><span>В плейлист</span></button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Right column: the words alone, nothing else. -->
+                <div class="now__lyrics">
+                  <div class="lyrics" data-lyrics-panel hidden>
+                    <div class="lyrics__body" data-lyrics-body></div>
+                    <div class="lyrics__state" data-lyrics-state></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- -------------------------------------------------------- search -->
+        <section class="view" data-view="search" hidden>
+          <header class="page-head">
+            <h2 class="page-title">Поиск</h2>
+            <div class="segs" data-search-segs>
+              <button class="seg is-active" data-source="yandex">Яндекс</button>
+              <button class="seg" data-source="soundcloud">SoundCloud</button>
+              <button class="seg" data-source="youtube">YouTube</button>
+            </div>
+          </header>
+          <form class="searchbar" data-search-form autocomplete="off">
+            <span class="searchbar__icon" data-icon="search"></span>
+            <input type="search" placeholder="Трек, артист или альбом" data-search-input />
+            <kbd class="kbd">Enter</kbd>
+          </form>
+          <div class="artists-row" data-search-artists hidden></div>
+          <div class="results results--list" data-search-results>
+            <div class="hint" data-search-hint>Введите запрос — результаты придут из выбранного источника.</div>
+          </div>
+        </section>
+
+        <!-- ------------------------------------------------------- artist -->
+        <section class="view" data-view="artist" hidden>
+          <header class="page-head">
+            <div class="page-head__lead">
+              <button class="backbtn" data-action="back-from-artist" aria-label="Назад">
+                <span data-icon="chevronLeft"></span>
+              </button>
+              <h2 class="page-title" data-artist-name>Исполнитель</h2>
+            </div>
+            <div class="page-head__side">
+              <span class="mono dim" data-artist-meta></span>
+              <button class="iconbtn" data-action="play-artist" aria-label="Играть исполнителя" title="Играть исполнителя">
+                <span data-icon="play"></span>
+              </button>
+            </div>
+          </header>
+
+          <div class="artist-hero">
+            <div class="artist-hero__portrait">
+              <img data-artist-cover alt="" />
+            </div>
+            <div class="artist-hero__copy">
+              <h3 class="artist-hero__title" data-artist-title>—</h3>
+              <div class="artist-hero__genres" data-artist-genres></div>
+            </div>
+          </div>
+
+          <div class="tabs" data-artist-tabs>
+            <button class="tab is-active" data-artist-tab="tracks">Треки</button>
+            <button class="tab" data-artist-tab="albums">Альбомы</button>
+            <button class="tab" data-artist-tab="releases">Релизы</button>
+          </div>
+
+          <div class="results results--list" data-artist-tracks></div>
+          <div class="album-grid" data-artist-albums hidden></div>
+          <div class="album-grid" data-artist-releases hidden></div>
+        </section>
+
+        <!-- --------------------------------------------------------- likes -->
+        <section class="view" data-view="likes" hidden>
+          <header class="page-head">
+            <h2 class="page-title">Мне нравится</h2>
+            <div class="page-head__side">
+              <span class="mono" data-likes-count></span>
+              <button class="btn btn--quiet" data-action="refresh-likes"><span data-icon="refresh"></span><span>Обновить</span></button>
+            </div>
+          </header>
+          <div class="results results--list" data-likes-results>
+            <div class="hint">Войдите в Яндекс Музыку в настройках, чтобы подтянуть лайки.</div>
+          </div>
+        </section>
+
+        <!-- ----------------------------------------------------- playlists -->
+        <section class="view" data-view="playlists" hidden>
+          <header class="page-head">
+            <h2 class="page-title">Плейлисты</h2>
+            <button class="btn btn--primary" data-action="new-playlist"><span data-icon="plus"></span><span>Новый</span></button>
+          </header>
+          <div class="results" data-playlists-results></div>
+        </section>
+
+        <!-- ------------------------------------------------------ settings -->
+        <section class="view" data-view="playlist" hidden>
+          <header class="page-head">
+            <div class="page-head__lead">
+              <button class="backbtn" data-action="back-from-playlist" aria-label="Назад">
+                <span data-icon="chevronLeft"></span>
+              </button>
+              <h2 class="page-title" data-playlist-title>Плейлист</h2>
+            </div>
+            <div class="page-head__side">
+              <span class="mono dim" data-playlist-count>0 треков</span>
+              <button class="iconbtn" data-action="play-open-playlist" aria-label="Играть плейлист" title="Играть плейлист">
+                <span data-icon="play"></span>
+              </button>
+            </div>
+          </header>
+          <div class="results results--list" data-playlist-tracks></div>
+        </section>
+
+        <section class="view" data-view="settings" hidden>
+          <header class="page-head">
+            <h2 class="page-title">Настройки</h2>
+          </header>
+
+          <div class="settings">
+            <section class="panel">
+              <h3 class="panel__title">Оформление</h3>
+
+              <div class="field">
+                <div class="field__label">Вид интерфейса</div>
+                <div class="cards" data-skin-cards>
+                  <button class="card-opt" data-skin="standard">
+                    <span class="card-opt__preview card-opt__preview--standard"></span>
+                    <span class="card-opt__name">Стандартный</span>
+                  </button>
+                  <button class="card-opt" data-skin="glass">
+                    <span class="card-opt__preview card-opt__preview--glass"></span>
+                    <span class="card-opt__name">Стекло</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="field">
+                <div class="field__label">Тема</div>
+                <div class="segs" data-theme-segs>
+                  <button class="seg" data-theme="dark">Тёмная</button>
+                  <button class="seg" data-theme="light">Светлая</button>
+                  <button class="seg" data-theme="gradient">Градиент</button>
+                  <button class="seg" data-theme="image">Фон</button>
+                </div>
+              </div>
+
+              <div class="field" data-wallpaper-field hidden>
+                <div class="field__label">Свой фон</div>
+                <button class="dropzone" data-action="pick-wallpaper" type="button">
+                  <span class="dropzone__icon" data-icon="image"></span>
+                  <span class="dropzone__text">
+                    <span class="dropzone__title" data-wallpaper-name>Загрузить фон</span>
+                    <span class="dropzone__hint">картинка, GIF или видео</span>
+                  </span>
+                  <span class="dropzone__clear" data-action="clear-wallpaper" role="button" aria-label="Убрать фон" hidden>
+                    <span data-icon="x"></span>
+                  </span>
+                </button>
+                <label class="slider-row">
+                  <span class="slider-row__label">Затемнение</span>
+                  <input type="range" min="0" max="90" step="1" data-wallpaper-dim />
+                  <span class="mono" data-wallpaper-dim-value>45%</span>
+                </label>
+              </div>
+
+              <div class="field" data-gradient-field hidden>
+                <div class="field__label">Градиент</div>
+                <div class="gradient-row">
+                  <label class="color-well"><input type="color" data-gradient-color="0" /><span>верх</span></label>
+                  <label class="color-well"><input type="color" data-gradient-color="1" /><span>середина</span></label>
+                  <label class="color-well"><input type="color" data-gradient-color="2" /><span>низ</span></label>
+                </div>
+              </div>
+
+              <div class="field">
+                <div class="field__label">Акцент</div>
+                <div class="accent-row" data-accent-row>
+                  <label class="accent-custom" title="Свой цвет">
+                    <input type="color" data-accent-custom aria-label="Свой цвет акцента" />
+                    <span class="accent-custom__well"></span>
+                    <span class="accent-custom__label">Свой</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="field">
+                <div class="field__label">Визуализатор</div>
+                <div class="viz-row">
+                  <button class="toggle" data-action="toggle-viz" data-viz-toggle aria-pressed="true" aria-label="Визуализатор"><span></span></button>
+                  <div class="viz-colors" data-viz-colors>
+                    <button class="viz-swatch" data-viz-color="accent" title="Как акцент" aria-label="Цвет как акцент"></button>
+                    <button class="viz-swatch" data-viz-color="warm" title="Тёплый" aria-label="Тёплый"></button>
+                    <button class="viz-swatch" data-viz-color="cool" title="Холодный" aria-label="Холодный"></button>
+                    <button class="viz-swatch" data-viz-color="mono" title="Серый" aria-label="Серый"></button>
+                    <label class="viz-swatch viz-swatch--custom" title="Свой цвет">
+                      <input type="color" data-viz-custom aria-label="Свой цвет визуализатора" />
+                    </label>
+                  </div>
+                  <span class="mono dim" data-viz-state>вкл</span>
+                </div>
+                <p class="field__note">Полосы по краям окна в такт музыке.</p>
+              </div>
+            </section>
+
+            <section class="panel">
+              <h3 class="panel__title">Звук</h3>
+              <div class="field">
+                <div class="field__label">Эквалайзер</div>
+                <div class="equalizer" data-equalizer></div>
+              </div>
+              <label class="slider-row">
+                <span class="slider-row__label">Кроссфейд</span>
+                <input type="range" min="0" max="12" step="1" data-crossfade />
+                <span class="mono" data-crossfade-value>выкл</span>
+              </label>
+            </section>
+
+            <section class="panel">
+              <h3 class="panel__title">Интеграции</h3>
+              <div class="switch-row">
+                <div class="switch-row__copy">
+                  <span class="switch-row__title">Discord</span>
+                  <span class="switch-row__note">Показывать, что играет, в профиле Discord.</span>
+                </div>
+                <button class="toggle" data-action="toggle-discord" data-discord-toggle aria-pressed="true" aria-label="Discord"><span></span></button>
+              </div>
+            </section>
+
+            <section class="panel">
+              <h3 class="panel__title">Источники</h3>
+              <p class="panel__lead">Ключи доступа никуда не уходят: вход выполняется на этом компьютере и хранится в зашифрованном виде.</p>
+
+              <div class="account" data-yandex-account>
+                <div class="account__main">
+                  <span class="account__name">Яндекс Музыка</span>
+                  <span class="account__state" data-yandex-state>Не подключено</span>
+                </div>
+                <button class="btn" data-action="yandex-login" data-yandex-login>Войти</button>
+                <button class="btn btn--quiet" data-action="yandex-logout" data-yandex-logout hidden>Выйти</button>
+              </div>
+
+              <div class="device-flow" data-device-flow hidden>
+                <div class="device-flow__code" data-device-code>—</div>
+                <p class="device-flow__text">Откройте <span class="mono" data-device-url>ya.ru/device</span> и введите этот код.</p>
+                <div class="device-flow__state" data-device-state>Ожидаем подтверждения…</div>
+                <div class="device-flow__actions">
+                  <button class="btn" data-action="open-device-url">Открыть страницу</button>
+                  <button class="btn btn--quiet" data-action="cancel-yandex-login">Отмена</button>
+                </div>
+              </div>
+
+              <div class="switch-row">
+                <div class="switch-row__text">
+                  <span class="switch-row__title">Обход замедления SoundCloud</span>
+                  <span class="switch-row__hint">Только внутри плеера</span>
+                </div>
+                <button class="toggle" data-action="toggle-bypass" data-bypass-toggle aria-pressed="false"><span></span></button>
+              </div>
+              <div class="switch-row__status mono dim" data-bypass-status>—</div>
+
+              <div class="switch-row">
+                <div class="switch-row__text">
+                  <span class="switch-row__title">YouTube Music</span>
+                </div>
+                <button class="toggle" data-action="toggle-youtube" data-youtube-toggle aria-pressed="true"><span></span></button>
+              </div>
+            </section>
+
+            <section class="panel">
+              <h3 class="panel__title">Хранилище</h3>
+              <dl class="facts">
+                <div><dt>Папка данных</dt><dd class="mono" data-data-path>—</dd></div>
+                <div><dt>Версия</dt><dd class="mono" data-app-version>—</dd></div>
+              </dl>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="player" data-player>
+      <button class="player__grip" data-action="open-now" aria-label="Открыть плеер">
+        <span data-icon="chevronUp"></span>
+      </button>
+      <div class="player__track" data-action="open-now" role="button" tabindex="0" aria-label="Открыть плеер">
+        <div class="player__cover"><img data-mini-cover alt="" /><span class="player__cover-empty" data-mini-cover-empty>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+        </span></div>
+        <div class="player__meta">
+          <div class="player__title" data-mini-title>Ничего не играет</div>
+          <div class="player__artist" data-mini-artist>—</div>
+        </div>
+        <span class="chip chip--source" data-mini-source hidden></span>
+        <button class="iconbtn player__like" data-action="like-track" aria-label="В лайки"><span data-icon="heart"></span></button>
+      </div>
+
+      <div class="player__center">
+        <div class="transport">
+          <button class="iconbtn" data-action="prev" aria-label="Предыдущий трек"><span data-icon="prev"></span></button>
+          <button class="playbtn" data-action="toggle" aria-label="Играть"><span data-icon="play" data-play-icon></span></button>
+          <button class="iconbtn" data-action="next" aria-label="Следующий трек"><span data-icon="next"></span></button>
+          <button class="iconbtn iconbtn--state is-off" data-action="cycle-repeat" aria-label="Повтор" title="Повтор выключен">
+            <span data-icon="repeat" data-repeat-icon></span>
+          </button>
+        </div>
+        <div class="timeline">
+          <span class="mono time" data-time-current>0:00</span>
+          <div class="scale" data-scale>
+            <div class="scale__rail"><div class="scale__fill" data-scale-fill></div><div class="scale__head" data-scale-head></div></div>
+            <input type="range" class="scale__input" min="0" max="1000" value="0" step="1" data-seek aria-label="Позиция" />
+          </div>
+          <span class="mono time" data-time-total>0:00</span>
+        </div>
+      </div>
+
+      <div class="player__right">
+        <button class="iconbtn" data-action="toggle-eq" aria-label="Эквалайзер"><span data-icon="sliders"></span></button>
+        <button class="iconbtn" data-action="toggle-lyrics" aria-label="Текст"><span data-icon="text"></span></button>
+        <div class="volume">
+          <button class="iconbtn" data-action="toggle-mute" aria-label="Звук"><span data-icon="volume" data-volume-icon></span></button>
+          <input type="range" class="volume__input" min="0" max="100" value="80" data-volume aria-label="Громкость" />
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- The player's equalizer: presets only. "Ровно" is the flat curve and
+       therefore the off switch, so no separate toggle is needed here. -->
+  <aside class="eq-drawer eq-drawer--bare" data-eq-drawer hidden>
+    <div class="eq-presets" data-eq-presets>
+      <button class="seg" data-preset="flat">Ровно</button>
+      <button class="seg" data-preset="bass">Низ</button>
+      <button class="seg" data-preset="vocal">Вокал</button>
+      <button class="seg" data-preset="rock">Рок</button>
+      <button class="seg" data-preset="electronic">Электро</button>
+      <button class="seg" data-preset="night">Ночь</button>
+    </div>
+
+    <div class="equalizer equalizer--compact" data-equalizer-mini></div>
+  </aside>
+
+  <div class="modal" data-modal="prompt" hidden>
+    <form class="modal__card" data-prompt-form>
+      <h3 class="modal__title" data-prompt-title>Новый плейлист</h3>
+      <input class="input" type="text" data-prompt-input placeholder="Название" maxlength="60" />
+      <div class="modal__actions">
+        <button type="button" class="btn btn--quiet" data-action="close-modal">Отмена</button>
+        <button type="submit" class="btn btn--primary">Готово</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="modal" data-modal="picker" hidden>
+    <div class="modal__card modal__card--picker">
+      <h3 class="modal__title">Добавить в плейлист</h3>
+      <div class="picker" data-picker-list></div>
+      <div class="modal__actions">
+        <button type="button" class="btn btn--quiet" data-action="close-modal">Закрыть</button>
+        <button type="button" class="btn btn--primary" data-action="new-playlist">Новый плейлист</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" data-toasts></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
