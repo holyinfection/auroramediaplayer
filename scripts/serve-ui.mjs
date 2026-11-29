@@ -4,7 +4,7 @@
 // runs separately (service/app.py); the page finds it through ?api=…, matching
 // what the Electron window does with window.__DSH_BOOT__ style injection.
 //
-//   node tools/serve-ui.mjs [--port 5175] [--api http://127.0.0.1:8901]
+//   node scripts/serve-ui.mjs [--port 5175] [--api http://127.0.0.1:8901]
 //
 // Every request is read from disk, so a change to a file shows up on reload
 // without restarting anything.

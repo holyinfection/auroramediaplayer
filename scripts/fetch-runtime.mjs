@@ -4,7 +4,7 @@
 // release asset. Run this once after cloning, or whenever the asset is
 // replaced. It is a no-op when both runtimes are already present.
 //
-//   node tools/fetch-runtime.mjs
+//   node scripts/fetch-runtime.mjs
 //
 // Set AURORA_RUNTIME_URL to override the download location.
 
