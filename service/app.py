@@ -21,6 +21,7 @@ import json
 import logging
 import mimetypes
 import os
+import random
 import re
 import signal
 import sys
@@ -399,19 +400,125 @@ async def yandex_search(_match, query, _body):
 @route(r"/api/wave/list")
 async def wave_list(_match, _query, _body):
     """The stations available, so the tab is not hard-coded in the UI."""
-    return _ok({"waves": wave.WAVES})
+    return _ok({"waves": wave.STATIONS})
+
+
+# A station is built from the artist graph, which costs one small request per
+# artist. Three caches keep that from turning into hundreds of calls:
+#   _similar_cache   artist id -> [ids], the expensive part
+#   _track_cache     artist id -> [tracks], so a rebuild does not refetch
+#   _pool_cache      the assembled candidate pool, reused across stations
+_SIMILAR_TTL = 30 * 86400
+_TRACK_TTL = 6 * 3600
+_POOL_TTL = 15 * 60
+_similar_cache: Dict[str, Any] = {}
+_track_cache: Dict[str, Any] = {}
+_pool_cache: Dict[str, Any] = {}
+
+
+def _cached(bucket: Dict[str, Any], key: str, ttl: int, produce: Any) -> Any:
+    now = time.time()
+    hit = bucket.get(key)
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    value = produce()
+    bucket[key] = (now, value)
+    return value
+
+
+def _similar_ids(session: "YandexSession", artist_id: str) -> List[str]:
+    """Neighbours of one artist, cached; never raises."""
+
+    def produce() -> List[str]:
+        try:
+            return [a["id"] for a in session.similar_artists(artist_id)]
+        except Exception:  # noqa: BLE001
+            return []
+
+    return _cached(_similar_cache, artist_id, _SIMILAR_TTL, produce)
+
+
+def _artist_pool(session: "YandexSession", artist_id: str, limit: int = 12) -> List[Dict[str, Any]]:
+    """Tracks by one artist, cached."""
+
+    def produce() -> List[Dict[str, Any]]:
+        try:
+            return session.artist_tracks(artist_id, limit=limit)
+        except Exception:  # noqa: BLE001
+            return []
+
+    return _cached(_track_cache, artist_id, _TRACK_TTL, produce)
+
+
+async def _wave_pool(session, seeds: List[Dict[str, Any]], limit_artists: int = 26) -> Dict[str, Any]:
+    """Assemble candidates from the artist graph, plus the taste profile.
+
+    This is the part that replaced a genre search: instead of looking up the
+    words "rock, indie", it walks Yandex's own "similar artists" graph out from
+    the artists the listener actually likes, then pulls tracks from the
+    neighbours. Genres ride along as metadata and only ever act as a scoring
+    term, never as a query.
+    """
+    profile = wave.taste_profile(seeds)
+    seed_artists = profile["artists"]
+    top_seeds = [a for a, _ in sorted(seed_artists.items(), key=lambda kv: -kv[1])]
+    cache_key = "|".join(sorted(top_seeds[:24]))
+
+    def build() -> Dict[str, Any]:
+        affinity = wave.build_affinity(
+            seed_artists, lambda aid: _similar_ids(session, aid), second_hop=True
+        )
+        # Expand the most promising artists first: high affinity, and the seed
+        # artists themselves, whose own catalogue is the most reliable source.
+        # The seed artists get more tracks because the "deep" and "familiar"
+        # stations live entirely on their catalogues.
+        ranked = sorted(affinity.items(), key=lambda kv: -kv[1])
+        targets: List[str] = []
+        for artist_id in top_seeds[:16]:
+            if artist_id not in targets:
+                targets.append(artist_id)
+        for artist_id, value in ranked:
+            if len(targets) >= limit_artists:
+                break
+            if value < 0.08:
+                break
+            if artist_id not in targets:
+                targets.append(artist_id)
+
+        tracks: List[Dict[str, Any]] = []
+        seeds_set = set(top_seeds[:16])
+        for artist_id in targets:
+            # A seed artist's own catalogue is the most valuable material, so
+            # pull deeper from it than from a graph neighbour.
+            depth = 40 if artist_id in seeds_set else 12
+            for track in _artist_pool(session, artist_id, depth):
+                tracks.append(track)
+        return {
+            "affinity": affinity,
+            "genres": profile["genres"],
+            "top_genres": profile["top_genres"],
+            "tracks": tracks,
+            "targets": targets,
+        }
+
+    pool = await asyncio.to_thread(
+        _cached, _pool_cache, cache_key, _POOL_TTL, build
+    )
+    return pool
 
 
 @route(r"/api/wave/start")
 async def wave_start(_match, _query, body):
-    """Build a station from the most recent likes."""
+    """Build a station from the likes and return the first batch."""
     payload = _read_json(body) if body else {}
     mode = str(payload.get("mode") or "main")
+    if mode not in wave.STATION_IDS:
+        mode = "main"
     try:
         likes = await _all_likes()
         seeds = wave.recent_seeds(likes)
         if not seeds:
-            return _err("для волны нужны лайки", 422)
+            return _err("для волны нужны любимые треки", 422)
 
         session = None
         try:
@@ -419,55 +526,127 @@ async def wave_start(_match, _query, body):
         except Exception:  # noqa: BLE001
             session = None
 
-        # Likes stored before the genre travelled with the track have an empty
-        # field; without it the profile has nothing to work from, so fill it
-        # in from the album before building the station.
-        if session is not None:
-            def _genre_of(track: Dict[str, Any]) -> Optional[str]:
-                album_id = track.get("album_id")
-                if not album_id:
-                    return None
-                data = session._get(f"/albums/{album_id}")
-                album = (data.get("result") or {})
-                return album.get("genre") or None
+        if session is None:
+            # Without a Yandex session the graph is unavailable, so fall back to
+            # the local library: still no genre search, just the liked tracks.
+            tracks = wave.recent_seeds(likes, 60)
+            random.shuffle(tracks)
+            return _ok(
+                {
+                    "mode": mode,
+                    "title": wave.title_for(mode),
+                    "tracks": tracks[: wave.CONFIG["batch"]],
+                    "genres": [],
+                    "seeds": len(seeds),
+                    "source": "local",
+                }
+            )
 
-            seeds = await asyncio.to_thread(wave.infer_genres, seeds, _genre_of)
-
-        profile = wave.taste_profile(seeds)
-        queries = wave.build_queries(profile, mode)
-
-        candidates = []
-        if session is not None:
-            for text in queries:
-                try:
-                    candidates.extend(await asyncio.to_thread(session.search, text))
-                except Exception:  # noqa: BLE001
-                    continue
-        else:
-            for text in queries[:3]:
-                try:
-                    candidates.extend(await asyncio.to_thread(sources.search, text, "soundcloud", 20))
-                except Exception:  # noqa: BLE001
-                    continue
-
-        heard = set()
-        for track in likes:
-            heard.add(wave.track_key(track))
-
-        tracks = wave.pick(seeds, candidates, mode, heard=heard, limit=40)
-        if not tracks:
+        pool = await _wave_pool(session, seeds)
+        heard = {wave.track_key(t) for t in likes}
+        ranked = await asyncio.to_thread(
+            wave.rank_pool,
+            seeds,
+            pool["tracks"],
+            pool["affinity"],
+            pool["genres"],
+            (),
+            heard,
+            heard,
+        )
+        sliced = wave.station_pool(mode, ranked, pool["affinity"], seeds, heard)
+        chosen = await asyncio.to_thread(
+            wave.emit, sliced, wave.CONFIG["batch"], ()
+        )
+        if not chosen:
             return _err("волна не собралась", 502)
         return _ok(
             {
                 "mode": mode,
                 "title": wave.title_for(mode),
-                "tracks": tracks,
-                "genres": profile["genres"],
+                "tracks": chosen,
+                "genres": pool["top_genres"],
                 "seeds": len(seeds),
+                "artists": len(pool["targets"]),
+                "source": "graph",
             }
         )
     except Exception as exc:  # noqa: BLE001
         return _err(str(exc), 502)
+
+
+@route(r"/api/wave/more")
+async def wave_more(_match, _query, body):
+    """The next batch of a station, for when the queue runs low.
+
+    The caller sends what it has already played so the same track is never
+    handed out twice; the station is therefore endless rather than a fixed
+    list that loops.
+    """
+    payload = _read_json(body) if body else {}
+    mode = str(payload.get("mode") or "main")
+    if mode not in wave.STATION_IDS:
+        mode = "main"
+    played = [str(t) for t in (payload.get("played") or []) if t]
+    count = int(payload.get("count") or wave.CONFIG["batch"])
+    count = max(1, min(30, count))
+    try:
+        likes = await _all_likes()
+        seeds = wave.recent_seeds(likes)
+        if not seeds:
+            return _err("для волны нужны любимые треки", 422)
+        session = require_yandex()
+        pool = await _wave_pool(session, seeds)
+        heard = {wave.track_key(t) for t in likes}
+        ranked = await asyncio.to_thread(
+            wave.rank_pool,
+            seeds,
+            pool["tracks"],
+            pool["affinity"],
+            pool["genres"],
+            (),
+            heard,
+            heard,
+        )
+        sliced = wave.station_pool(mode, ranked, pool["affinity"], seeds, heard)
+        chosen = await asyncio.to_thread(wave.emit, sliced, count, played)
+
+        # Ran dry: widen the graph once before giving up, because a station
+        # that stops after thirty tracks is the thing this rewrite removes.
+        if len(chosen) < count:
+            extra = await _wave_expand(session, pool, seeds, heard, played, count - len(chosen))
+            chosen.extend(extra)
+        return _ok({"mode": mode, "tracks": chosen, "exhausted": len(chosen) == 0})
+    except Exception as exc:  # noqa: BLE001
+        return _err(str(exc), 502)
+
+
+async def _wave_expand(session, pool, seeds, heard, played, want: int) -> List[Dict[str, Any]]:
+    """Pull tracks from neighbours that the first pass did not visit."""
+    visited = set(pool["targets"])
+    extra_targets = [
+        artist_id
+        for artist_id, value in sorted(pool["affinity"].items(), key=lambda kv: -kv[1])
+        if artist_id not in visited and value >= 0.05
+    ][:10]
+    if not extra_targets:
+        return []
+    tracks: List[Dict[str, Any]] = []
+    for artist_id in extra_targets:
+        tracks.extend(await asyncio.to_thread(_artist_pool, session, artist_id, 10))
+    if not tracks:
+        return []
+    ranked = await asyncio.to_thread(
+        wave.rank_pool,
+        seeds,
+        tracks,
+        pool["affinity"],
+        pool["genres"],
+        (),
+        set(heard) | set(played),
+        heard,
+    )
+    return await asyncio.to_thread(wave.emit, ranked, want, played)
 
 
 async def _all_likes() -> list:

@@ -23,6 +23,8 @@ const paths = {
   external: '<path d="M13.5 4.5H20v6.5M20 4.5l-8.4 8.4"/><path d="M18 14v4.2a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 18.2V7.8A1.8 1.8 0 0 1 5.8 6H10"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  // An arrow into a tray: the update action, not a cloud.
+  download: '<path d="M12 4v10.5"/><path d="m7.6 10.6 4.4 4.4 4.4-4.4"/><path d="M5 19.5h14"/>',
 
   // Repeat: arrows that loop. The "one" variant gets a small 1 inside.
   repeat: '<path d="M4 9.2A3.2 3.2 0 0 1 7.2 6H18"/><path d="m15.4 3.4 2.6 2.6-2.6 2.6"/><path d="M20 14.8A3.2 3.2 0 0 1 16.8 18H6"/><path d="m8.6 20.6-2.6-2.6 2.6-2.6"/>',

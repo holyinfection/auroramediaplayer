@@ -1,0 +1,223 @@
+/* The update veil.
+
+   Shown while a new build downloads and installs. It reads as the player
+   itself dissolving: the app behind it blurs and dims, and a single card with
+   the artwork, one line of text and a progress bar takes its place. The card
+   is deliberately the same shape as the player's own "now playing" panel, so
+   it feels like part of the app rather than a system dialog.
+
+   Nothing here animates layout: only opacity, blur and the bar's scale, so it
+   stays smooth on the low-end machines this player targets. */
+
+.updateveil {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: var(--s-24);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(22px) saturate(120%);
+  -webkit-backdrop-filter: blur(22px) saturate(120%);
+  animation: veil-in 260ms var(--ease) both;
+}
+
+@keyframes veil-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* When the veil is up, the rest of the window recedes instead of competing
+   with it. `inert` on the shell would be better, but this is enough visually
+   and the veil already swallows pointer events. */
+.updateveil ~ * { pointer-events: none; }
+
+.updateveil__card {
+  display: flex;
+  align-items: center;
+  gap: var(--s-20);
+  width: min(560px, 100%);
+  padding: var(--s-24);
+  border: 1px solid var(--line);
+  border-radius: var(--r-20, 20px);
+  background: linear-gradient(
+    140deg,
+    color-mix(in srgb, var(--surface-2) 96%, transparent),
+    color-mix(in srgb, var(--surface-1) 92%, transparent)
+  );
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
+  animation: veil-card 340ms var(--ease-spring) both;
+}
+
+@keyframes veil-card {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The artwork slot doubles as a progress ring: a thin arc fills as the
+   download advances, so the state reads at a glance without a second widget.
+   A conic gradient was tried first and looked like a stain — an SVG ring with
+   a real stroke keeps the edge crisp at any percentage. */
+.updateveil__art {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+}
+.updateveil__ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  overflow: visible;
+}
+.updateveil__ring circle {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+/* The track is barely visible: it should suggest the shape, not draw it. */
+.updateveil__ring .track { stroke: color-mix(in srgb, var(--ink) 13%, transparent); }
+.updateveil__ring .arc {
+  stroke: var(--accent);
+  stroke-dasharray: 213.6;          /* 2 * pi * 34 */
+  stroke-dashoffset: calc(213.6 - (213.6 * var(--update-progress, 0)) / 100);
+  transition: stroke-dashoffset 240ms var(--ease);
+}
+
+/* The icon sits on a small dark disc inside the ring, so the arc reads as a
+   frame rather than a border around a floating glyph. */
+.updateveil__mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+  color: var(--accent);
+}
+.updateveil__mark [data-icon] { width: 24px; height: 24px; }
+.updateveil__mark svg { width: 100%; height: 100%; }
+
+/* The mark pulses gently while work is happening, and stops once it is done. */
+.updateveil[data-state="downloading"] .updateveil__mark,
+.updateveil[data-state="installing"] .updateveil__mark {
+  animation: veil-pulse 1.9s var(--ease) infinite;
+}
+
+@keyframes veil-pulse {
+  0%, 100% { opacity: 0.62; transform: scale(0.97); }
+  50% { opacity: 1; transform: scale(1.03); }
+}
+
+.updateveil[data-state="ready"] .updateveil__mark,
+.updateveil[data-state="done"] .updateveil__mark { animation: none; }
+
+/* Done reads as done: the frame goes fully accent and the arrow becomes a
+   tick, so the last thing seen is a confirmation and not a stalled download. */
+.updateveil[data-state="done"] .updateveil__ring .arc { stroke-dashoffset: 0; }
+.updateveil[data-state="done"] .updateveil__mark { color: var(--accent); }
+
+.updateveil__body { min-width: 0; flex: 1; }
+
+.updateveil__eyebrow {
+  font-size: var(--t-11);
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: var(--s-6, 6px);
+}
+
+.updateveil__title {
+  margin: 0 0 var(--s-6, 6px);
+  font-size: var(--t-18, 18px);
+  font-weight: 660;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.updateveil__note {
+  margin: 0 0 var(--s-14, 14px);
+  font-size: var(--t-13);
+  line-height: 1.45;
+  color: var(--ink-3);
+  text-wrap: pretty;
+}
+
+.updateveil__bar {
+  position: relative;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  overflow: hidden;
+}
+.updateveil__bar > span {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 72%, transparent),
+    var(--accent)
+  );
+  transition: width 220ms var(--ease);
+}
+
+/* An indeterminate stripe, used while the installer runs: the real progress of
+   an NSIS process is not reportable, so pretending to know a percentage would
+   be a lie. */
+.updateveil[data-state="installing"] .updateveil__bar > span {
+  width: 38% !important;
+  animation: veil-slide 1.25s var(--ease) infinite;
+}
+
+@keyframes veil-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(330%); }
+}
+
+.updateveil__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-12);
+  margin-top: var(--s-8);
+  font-size: var(--t-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+/* Done: the bar turns into a single calm line and the card gets a quieter
+   accent, because nothing is happening any more. */
+.updateveil[data-state="done"] .updateveil__bar > span {
+  width: 100% !important;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .updateveil__card,
+  .updateveil[data-state="downloading"] .updateveil__mark,
+  .updateveil[data-state="installing"] .updateveil__mark,
+  .updateveil[data-state="installing"] .updateveil__bar > span {
+    animation: none;
+  }
+  .updateveil { animation: none; }
+}
+
+@media (max-width: 620px) {
+  .updateveil__card { flex-direction: column; align-items: flex-start; }
+  .updateveil__art { width: 64px; height: 64px; }
+}
+
+/* Once the veil is open the player behind it should stop animating: the
+   equaliser and the cover blur are pure decoration at that point. */
+body.is-updating .edgeviz { opacity: 0.15; }
+body.is-updating .player { opacity: 0.35; transition: opacity 200ms var(--ease); }

@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 let updater = null;
-let status = { state: 'idle', version: null, percent: 0, message: '' };
+let status = { state: 'idle', version: null, percent: 0, message: '', bytes: 0, total: 0 };
 let broadcast = () => {};
 
 /**
@@ -61,17 +61,25 @@ function initAutoUpdate({ onStatus }) {
     applyUpdateToken();
 
     updater.autoDownload = true;
-    updater.autoInstallOnAppQuit = true;
+    // The installer must not start on its own: the player shows its own
+    // progress and decides when to hand over. Quitting mid-track to a bare
+    // NSIS window is exactly what this rewrite avoids.
+    updater.autoInstallOnAppQuit = false;
     // The bundled app is not code-signed, so the publisher check would refuse
     // every legitimate update.
     updater.allowPrerelease = false;
     updater.on('checking-for-update', () => setStatus({ state: 'checking', message: '' }));
     updater.on('update-available', (info) =>
-      setStatus({ state: 'available', version: info?.version || null, percent: 0 }),
+      setStatus({ state: 'available', version: info?.version || null, percent: 0, bytes: 0, total: 0 }),
     );
     updater.on('update-not-available', () => setStatus({ state: 'current', percent: 0 }));
     updater.on('download-progress', (progress) =>
-      setStatus({ state: 'downloading', percent: Math.round(progress?.percent || 0) }),
+      setStatus({
+        state: 'downloading',
+        percent: Math.round(progress?.percent || 0),
+        bytes: Number(progress?.transferred) || 0,
+        total: Number(progress?.total) || 0,
+      }),
     );
     updater.on('update-downloaded', (info) =>
       setStatus({ state: 'ready', version: info?.version || null, percent: 100 }),
@@ -99,15 +107,78 @@ function check() {
   return status;
 }
 
+/**
+ * Hand over to the installer.
+ *
+ * The installer is run silently and told to reopen the app, which is the whole
+ * point of the veil in the interface: the player hides, its own progress takes
+ * the screen, and the new version comes back by itself. Letting NSIS draw its
+ * wizard here would put a white Windows dialog on top of the player for the
+ * few seconds the files are being replaced.
+ *
+ * The process exits as soon as NSIS starts, so the renderer only gets a short
+ * window to paint the "installing" state; the caller paints it first and waits
+ * a beat before calling this.
+ */
 function quitAndInstall() {
   if (!updater || status.state !== 'ready') return false;
   try {
-    // isSilent=false, isForceRunAfter=true: the installer shows its progress
-    // and reopens the player when it finishes.
-    updater.quitAndInstall(false, true);
+    setStatus({ state: 'installing', percent: 100 });
+    rememberInstall();
+    updater.quitAndInstall(true, true);
     return true;
-  } catch {
+  } catch (error) {
+    setStatus({ state: 'error', message: String(error?.message || error).slice(0, 200) });
     return false;
+  }
+}
+
+/**
+ * Note that an install is under way, so the next launch can say so.
+ *
+ * Without this the app would simply reappear at a new version with no word
+ * about it, and "did that work?" is the question a person actually has after
+ * watching a progress bar cover their player.
+ */
+function markerPath() {
+  return path.join(app.getPath('appData'), 'Aurora', 'update-pending.json');
+}
+
+function rememberInstall() {
+  try {
+    const file = markerPath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ from: app.getVersion(), at: Date.now() }), 'utf8');
+  } catch {
+    /* a missing marker only costs the confirmation message */
+  }
+}
+
+/**
+ * Read and clear the marker. Returns the previous version when this launch is
+ * the first one after an install, and null otherwise.
+ */
+function consumeInstallMarker() {
+  let raw;
+  try {
+    raw = fs.readFileSync(markerPath(), 'utf8');
+  } catch {
+    return null;
+  }
+  try {
+    fs.unlinkSync(markerPath());
+  } catch {
+    /* leave it; the worst case is one repeated confirmation */
+  }
+  try {
+    const data = JSON.parse(raw);
+    const from = String(data?.from || '');
+    const now = app.getVersion();
+    // Only report it when the version actually moved.
+    if (from && from !== now) return { from, to: now };
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -115,4 +186,10 @@ function getStatus() {
   return status;
 }
 
-module.exports = { initAutoUpdate, check, quitAndInstall, getStatus };
+module.exports = {
+  initAutoUpdate,
+  check,
+  quitAndInstall,
+  getStatus,
+  consumeInstallMarker,
+};

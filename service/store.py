@@ -120,6 +120,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "vizColor": "accent",        # accent | warm | cool | mono | custom
     "vizCustom": "#e0a45e",
     "vizIntensity": 1,
+    "vizMode": "bars",           # bars | center | fade
     # Discord rich presence.
     "discordEnabled": True,
 }

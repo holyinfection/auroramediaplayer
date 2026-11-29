@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="css/standard.css" />
 <link rel="stylesheet" href="css/glass.css" />
 <link rel="stylesheet" href="css/aurora.css" />
+<link rel="stylesheet" href="css/update.css" />
 <link rel="stylesheet" href="css/feel.css" />
 </head>
 <body data-skin="standard" data-theme="dark" data-view="search">
@@ -52,13 +53,13 @@
       <aside class="sidebar">
         <nav class="nav" aria-label="Разделы">
           <button class="nav__item" data-goto="wave">
-            <span class="nav__icon" data-icon="wave"></span><span>Моя волна</span>
+            <span class="nav__icon" data-icon="wave"></span><span>Волна</span>
           </button>
           <button class="nav__item" data-goto="search">
             <span class="nav__icon" data-icon="search"></span><span>Поиск</span>
           </button>
           <button class="nav__item" data-goto="likes">
-            <span class="nav__icon" data-icon="heart"></span><span>Мне нравится</span>
+            <span class="nav__icon" data-icon="heart"></span><span>Любимое</span>
           </button>
           <button class="nav__item" data-goto="playlists">
             <span class="nav__icon" data-icon="list"></span><span>Плейлисты</span>
@@ -95,8 +96,16 @@
         <!-- ------------------------------------------------------- my wave -->
         <section class="view" data-view="wave" hidden>
           <header class="page-head">
-            <h2 class="page-title">Волна</h2>
-            <span class="page-head__hint" data-wave-station>станции по вашим лайкам</span>
+            <div class="page-head__lead">
+              <h2 class="page-title">Волна</h2>
+              <span class="page-head__hint" data-wave-station>бесконечный поток по вашим исполнителям</span>
+            </div>
+            <div class="page-head__side">
+              <button class="btn btn--ghost" data-action="wave-refresh" title="Собрать заново">
+                <span data-icon="shuffle"></span>
+                Обновить подбор
+              </button>
+            </div>
           </header>
 
           <div class="waves" data-wave-list></div>
@@ -113,10 +122,10 @@
               <div class="stage__intro">
                 <span class="stage__eyebrow">Aurora</span>
                 <h2 class="stage__title">Тишина</h2>
-                <p class="stage__lead">Выберите трек в поиске или в «Мне нравится».</p>
+                <p class="stage__lead">Выберите трек в поиске или в «Любимом».</p>
                 <div class="stage__actions">
                   <button class="btn btn--primary" data-goto="search">Поиск</button>
-                  <button class="btn" data-goto="likes">Мне нравится</button>
+                  <button class="btn" data-goto="likes">Любимое</button>
                 </div>
               </div>
 
@@ -288,7 +297,7 @@
         <!-- --------------------------------------------------------- likes -->
         <section class="view" data-view="likes" hidden>
           <header class="page-head">
-            <h2 class="page-title">Мне нравится</h2>
+            <h2 class="page-title">Любимое</h2>
             <div class="page-head__side">
               <span class="mono" data-likes-count></span>
               <button class="btn btn--quiet" data-action="refresh-likes"><span data-icon="refresh"></span><span>Обновить</span></button>
@@ -329,11 +338,23 @@
 
         <section class="view" data-view="settings" hidden>
           <header class="page-head">
-            <h2 class="page-title">Настройки</h2>
+            <div class="page-head__lead">
+              <h2 class="page-title">Настройки</h2>
+            </div>
           </header>
 
           <div class="settings">
-            <section class="panel">
+            <nav class="settings__nav" data-settings-nav aria-label="Разделы настроек">
+              <button class="settings__tab is-active" data-settings-go="look">Оформление</button>
+              <button class="settings__tab" data-settings-go="sound">Звук</button>
+              <button class="settings__tab" data-settings-go="integrations">Интеграции</button>
+              <button class="settings__tab" data-settings-go="sources">Источники</button>
+              <button class="settings__tab" data-settings-go="storage">Хранилище</button>
+              <button class="settings__tab" data-settings-go="updates">Обновления</button>
+            </nav>
+
+            <div class="settings__body" data-settings-body>
+            <section class="panel" data-settings-section="look">
               <h3 class="panel__title">Оформление</h3>
 
               <div class="field">
@@ -414,11 +435,33 @@
                   </div>
                   <span class="mono dim" data-viz-state>вкл</span>
                 </div>
-                <p class="field__note">Полосы по краям окна в такт музыке.</p>
+                <div class="viz-modes" role="radiogroup" aria-label="Вид визуализатора">
+                  <button class="viz-mode" data-viz-mode="bars" role="radio" aria-checked="false">
+                    <span class="viz-mode__preview viz-mode__preview--bars" aria-hidden="true"></span>
+                    <span class="viz-mode__text">
+                      <span class="viz-mode__title">Полосы по краям</span>
+                      <span class="viz-mode__note">Узкие колонки вдоль левого и правого края</span>
+                    </span>
+                  </button>
+                  <button class="viz-mode" data-viz-mode="center" role="radio" aria-checked="false">
+                    <span class="viz-mode__preview viz-mode__preview--center" aria-hidden="true"></span>
+                    <span class="viz-mode__text">
+                      <span class="viz-mode__title">По центру</span>
+                      <span class="viz-mode__note">Свечение за содержимым, как в Яндекс Музыке</span>
+                    </span>
+                  </button>
+                  <button class="viz-mode" data-viz-mode="fade" role="radio" aria-checked="false">
+                    <span class="viz-mode__preview viz-mode__preview--fade" aria-hidden="true"></span>
+                    <span class="viz-mode__text">
+                      <span class="viz-mode__title">Сплошной фейд</span>
+                      <span class="viz-mode__note">Свечение по всем четырём краям без полос</span>
+                    </span>
+                  </button>
+                </div>
               </div>
             </section>
 
-            <section class="panel">
+            <section class="panel" data-settings-section="sound">
               <h3 class="panel__title">Звук</h3>
               <div class="field">
                 <div class="field__label">Эквалайзер</div>
@@ -431,7 +474,7 @@
               </label>
             </section>
 
-            <section class="panel">
+            <section class="panel" data-settings-section="integrations">
               <h3 class="panel__title">Интеграции</h3>
               <div class="switch-row">
                 <div class="switch-row__copy">
@@ -442,7 +485,7 @@
               </div>
             </section>
 
-            <section class="panel">
+            <section class="panel" data-settings-section="sources">
               <h3 class="panel__title">Источники</h3>
               <p class="panel__lead">Ключи доступа никуда не уходят: вход выполняется на этом компьютере и хранится в зашифрованном виде.</p>
 
@@ -468,11 +511,12 @@
               <div class="switch-row">
                 <div class="switch-row__text">
                   <span class="switch-row__title">Обход замедления SoundCloud</span>
-                  <span class="switch-row__hint">Только внутри плеера</span>
+                  <!-- The state belongs to the switch above it, so it lives in
+                       the same row instead of floating under the panel. -->
+                  <span class="switch-row__hint" data-bypass-status>выключен</span>
                 </div>
                 <button class="toggle" data-action="toggle-bypass" data-bypass-toggle aria-pressed="false"><span></span></button>
               </div>
-              <div class="switch-row__status mono dim" data-bypass-status>—</div>
 
               <div class="switch-row">
                 <div class="switch-row__text">
@@ -482,7 +526,7 @@
               </div>
             </section>
 
-            <section class="panel">
+            <section class="panel" data-settings-section="storage">
               <h3 class="panel__title">Хранилище</h3>
               <dl class="facts">
                 <div><dt>Папка данных</dt><dd class="mono" data-data-path>—</dd></div>
@@ -490,7 +534,7 @@
               </dl>
             </section>
 
-            <section class="panel" data-update-panel>
+            <section class="panel" data-update-panel data-settings-section="updates">
               <h3 class="panel__title">Обновления</h3>
               <div class="switch-row">
                 <div class="switch-row__copy">
@@ -504,6 +548,7 @@
               </div>
               <div class="update-bar" data-update-bar hidden><span></span></div>
             </section>
+            </div>
           </div>
         </section>
       </main>
@@ -597,6 +642,34 @@
       <div class="modal__actions">
         <button type="button" class="btn btn--quiet" data-action="close-modal">Закрыть</button>
         <button type="button" class="btn btn--primary" data-action="new-playlist">Новый плейлист</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Update overlay.
+
+       An update is the one moment the player stops being a player, so the
+       whole interface steps back and this takes its place: the same artwork,
+       the same accent, one line of text and one bar. No dialog, no separate
+       window, nothing that looks like a second program. -->
+  <div class="updateveil" data-update-veil hidden aria-live="polite">
+    <div class="updateveil__card">
+      <div class="updateveil__art" data-update-cover>
+        <svg class="updateveil__ring" viewBox="0 0 84 84" aria-hidden="true">
+          <circle class="track" cx="42" cy="42" r="34" />
+          <circle class="arc" cx="42" cy="42" r="34" />
+        </svg>
+        <span class="updateveil__mark" data-icon="download"></span>
+      </div>
+      <div class="updateveil__body">
+        <div class="updateveil__eyebrow" data-update-phase>Обновление</div>
+        <h2 class="updateveil__title" data-update-title>Скачиваем новую версию</h2>
+        <p class="updateveil__note" data-update-sub>Плеер продолжит играть, пока идёт загрузка.</p>
+        <div class="updateveil__bar" data-update-progress><span data-update-fill></span></div>
+        <div class="updateveil__meta">
+          <span data-update-percent>0%</span>
+          <span data-update-size></span>
+        </div>
       </div>
     </div>
   </div>

@@ -6,7 +6,13 @@ const fs = require('node:fs');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { DiscordRpc } = require('./discord');
-const { initAutoUpdate, check: checkUpdates, quitAndInstall, getStatus: updateStatus } = require('./updater');
+const {
+  initAutoUpdate,
+  check: checkUpdates,
+  quitAndInstall,
+  getStatus: updateStatus,
+  consumeInstallMarker,
+} = require('./updater');
 
 // The Discord application created for Aurora. The ID is public (it is the
 // client id, not a secret); Rich Presence needs nothing else.
@@ -274,8 +280,13 @@ ipcMain.handle('app:discord', (_event, payload) => {
 
 // ---------------------------------------------------------------- updates
 ipcMain.handle('app:update', (_event, action) => {
-  if (action === 'install') return { ok: quitAndInstall(), status: updateStatus() };
+  if (action === 'install') {
+    // The renderer paints the "installing" state first and calls this a moment
+    // later, so this process is allowed to exit on the spot.
+    return { ok: quitAndInstall(), status: updateStatus() };
+  }
   if (action === 'check') return { ok: true, status: checkUpdates() };
+  if (action === 'installed') return { ok: true, ...(consumeInstallMarker() || {}) };
   return { ok: true, status: updateStatus() };
 });
 

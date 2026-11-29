@@ -427,6 +427,34 @@ class YandexSession:
             "recent": recent,
         }
 
+    def similar_artists(self, artist_id: str) -> List[Dict[str, Any]]:
+        """Artists Yandex considers close to this one.
+
+        The list arrives unordered with no similarity score, so position is the
+        only signal available; the wave weights it by rank. Genres are often
+        present here and cost nothing, so they are carried along.
+        """
+        data = self._get(f"/artists/{artist_id}/similar")
+        result = data.get("result") or {}
+        items = result.get("similarArtists") or result.get("similar_artists") or []
+        out: List[Dict[str, Any]] = []
+        for item in items:
+            artist = item.get("artist") or item
+            artist_id_here = artist.get("id")
+            if not artist_id_here:
+                continue
+            genres = artist.get("genres") or []
+            if isinstance(genres, str):
+                genres = [genres]
+            out.append(
+                {
+                    "id": str(artist_id_here),
+                    "name": artist.get("name") or "",
+                    "genres": [str(g) for g in genres if g],
+                }
+            )
+        return out
+
     def artist_tracks(self, artist_id: str, limit: int = 200) -> List[Dict[str, Any]]:
         """Everything published by one artist, most popular first.
 
