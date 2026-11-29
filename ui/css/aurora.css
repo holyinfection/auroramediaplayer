@@ -227,26 +227,37 @@ body.is-now .body { grid-template-columns: 1fr; }
   position: relative;
   display: block;
   height: 100%;
+  /* Leaves the strip at the top for the collapse button, so the chevron sits
+     above the columns instead of on top of the words. The two columns keep
+     their own layout; only the band they use is shortened. */
+  padding-top: var(--s-48, 48px);
   animation: none;
 }
 
+/* The collapse button floats above the whole block, centred, with no plate of
+   its own: only the chevron is visible. The columns below keep their places
+   because the button is taken out of the flow. */
 .stage__close {
   position: absolute;
-  top: var(--s-16);
-  right: var(--s-16);
-  z-index: 2;
+  top: var(--s-6);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
+  border: 0;
+  background: none;
   color: var(--ink-2);
+  transition: color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
 }
-.stage__close:hover { background: var(--surface-hover); color: var(--ink); }
-.stage__close [data-icon] { width: 16px; height: 16px; }
-.stage__close [data-icon] svg { width: 100%; height: 100%; }
+.stage__close:hover { background: none; color: var(--ink); }
+.stage__close [data-icon] { width: 22px; height: 22px; }
+/* The chevron is drawn by the shared icon helper with stroke-width 1.5 in the
+   SVG attribute; a CSS stroke overrides it so the arrow actually reads. */
+.stage__close [data-icon] svg { width: 100%; height: 100%; stroke-width: 2.6; }
 
 .stage__content { position: relative; height: 100%; }
 
@@ -704,19 +715,23 @@ body.is-now .body { grid-template-columns: 1fr; }
    words alone on the right. */
 .now {
   display: grid;
-  grid-template-columns: minmax(300px, 460px) minmax(0, 1fr);
-  align-items: stretch;
-  gap: var(--s-56, 56px);
+  /* The words get the larger share: the cover is a fixed square, so everything
+     left over belongs to the text instead of the two columns sharing evenly. */
+  grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-40, 40px);
   height: 100%;
-  padding: var(--s-24) var(--s-48, 48px) var(--s-24) var(--s-48, 48px);
+  padding: var(--s-24) var(--s-32, 32px);
 }
 
 .now__left {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--s-20);
   min-height: 0;
   min-width: 0;
+  text-align: center;
 }
 
 .now__art { flex: none; }
@@ -735,47 +750,84 @@ body.is-now .body { grid-template-columns: 1fr; }
 .now__meta {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--s-6);
   min-width: 0;
+  width: 100%;
 }
 
-/* Long titles and album names wrap on word boundaries, never mid-word. */
+/* The service mark sits above the title, dimmed so it stays a caption. */
+.now__meta .artifact__source {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  opacity: 0.62;
+}
+.now__meta .artifact__source [data-icon],
+.now__meta .artifact__source svg { width: 20px; height: 20px; }
+.now__meta .artifact__source svg { stroke: currentColor; }
+
+/* Long titles wrap on word boundaries, never mid-word. */
 .now__meta .artifact__source,
 .now__meta .artifact__title,
-.now__meta .now__artist,
-.now__meta .artifact__album {
+.now__meta .now__artists {
   overflow-wrap: break-word;
   word-break: normal;
   hyphens: none;
 }
-.now__meta .artifact__title { margin: 0; font-size: var(--t-28); line-height: 1.15; letter-spacing: -0.02em; }
-.now__meta .artifact__album { line-height: 1.4; }
+.now__meta .artifact__title {
+  margin: 0;
+  font-size: var(--t-28);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
 
-/* The artist is a link into their page, so it is a button that reads as text. */
-.now__artist {
-  align-self: flex-start;
-  padding: 0;
-  font: inherit;
+/* Several artists can be credited: each name is its own link. */
+.now__artists {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 0;
   font-size: var(--t-14);
   color: var(--ink-2);
-  text-align: left;
+}
+.now__artist {
+  padding: 0;
+  font: inherit;
+  color: var(--ink-2);
+  background: none;
+  border: 0;
   border-radius: var(--r-4, 4px);
+  cursor: pointer;
   transition: color var(--dur-1) var(--ease);
 }
 .now__artist:hover { color: var(--accent); }
-.now__artist[data-disabled="true"] { pointer-events: none; }
 
 .now__transport {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--s-16);
-  margin-top: auto;
-  padding-top: var(--s-8);
+  width: 100%;
+  /* Sits directly under the metadata instead of being pinned to the bottom. */
+  margin-top: var(--s-4);
 }
 .now__transport .transport {
-  justify-content: flex-start;
+  justify-content: center;
+  align-items: center;
   gap: var(--s-16);
 }
+/* The play button sits on the true centre of the block, so the two sides hold
+   the same width whatever they contain. */
+.transport__side { display: flex; align-items: center; gap: var(--s-16); }
+.transport__side--left { justify-content: flex-end; }
+.transport__side--right { justify-content: flex-start; }
+.now__transport .transport__side { flex: 1 1 0; min-width: 0; }
+.now__transport .transport__side--left { justify-content: flex-end; }
+.now__transport .transport__side--right { justify-content: flex-start; }
 .now__transport .timeline { width: 100%; }
 .now__transport .timeline .scale { flex: 1; }
 
@@ -789,8 +841,10 @@ body.is-now .body { grid-template-columns: 1fr; }
   min-width: 0;
   min-height: 0;
   /* The words are centred in their column and the active line sits in the
-     middle of the screen. */
+     middle of the screen. The top padding keeps the first visible line clear
+     of the collapse button that floats above the block. */
   justify-content: center;
+  padding-top: var(--s-32, 32px);
 }
 .now .lyrics {
   position: relative;
@@ -843,13 +897,21 @@ body.is-now .body { grid-template-columns: 1fr; }
     color 300ms var(--ease), transform 400ms var(--ease), font-size 400ms var(--ease);
 }
 .lyric-line.is-active {
-  color: var(--ink);
+  /* The unpainted part of the line must stay readable, but see-through enough
+     that the word fill reads even when the accent is white. */
+  color: color-mix(in srgb, var(--ink) 72%, transparent);
   filter: none;
   opacity: 1;
   transform: scale(1);
   font-size: var(--t-28, 28px);
 }
-.lyric-line.is-past { color: var(--ink-2); }
+/* Lines already sung keep no highlight at all: they are simply history. */
+.lyric-line.is-past { color: var(--ink-3); }
+.lyric-line.is-past .lyric-word {
+  background-image: none;
+  -webkit-text-fill-color: currentColor;
+  text-shadow: none;
+}
 
 .lyric-word {
   position: relative;
@@ -864,6 +926,29 @@ body.is-now .body { grid-template-columns: 1fr; }
   -webkit-text-fill-color: transparent;
   /* Fast enough to feel liquid, slow enough not to flicker between words. */
   transition: background-image 90ms linear;
+}
+
+/* The sung part glows around itself. Only the painted part is lit: the glow
+   comes from a second copy of the word clipped to the same gradient, so the
+   text ahead of the playhead stays perfectly flat. */
+.lyric-word::after {
+  content: attr(data-text);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    var(--accent) 0 var(--p, 0%),
+    transparent var(--p, 0%) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: blur(6px);
+  opacity: 0.85;
+  z-index: -1;
 }
 
 /* The space tokens keep their width but must still allow a line break,
@@ -998,27 +1083,8 @@ body[data-skin="glass"] .eq-drawer[data-enabled="false"] .eq-presets .seg.is-act
 .iconbtn--sm [data-icon] svg { width: 100%; height: 100%; }
 .iconbtn--danger:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
 
-/* The bar can be clicked anywhere to open the player. */
-.player__grip {
-  position: absolute;
-  top: 6px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 18px;
-  border-radius: 999px;
-  color: var(--ink-3);
-  opacity: 0;
-  transition: opacity var(--dur-2) var(--ease), color var(--dur-1) var(--ease);
-}
-.player:hover .player__grip { opacity: 1; }
-.player__grip:hover { color: var(--ink); }
-.player__grip [data-icon] { width: 14px; height: 14px; }
-.player__grip [data-icon] svg { width: 100%; height: 100%; }
-.player { position: relative; }
-.player__track[data-action="open-now"] { cursor: pointer; }
+/* The bar opens the player from anywhere; the handle that used to sit above it
+   is gone, so there is nothing to style here any more. */
 
 /* The bar's EQ button shows when the panel is open. */
 .iconbtn.is-active { color: var(--accent); background: var(--accent-soft); }

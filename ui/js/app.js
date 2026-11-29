@@ -3,7 +3,7 @@
 import { AudioEngine, BANDS, EQ_PRESETS } from './audio.js';
 import { $, $$, debounce, escapeHtml, fmtDuration, fmtTime } from './dom.js';
 import { EqualizerUI } from './equalizer.js';
-import { hydrateIcons, icon } from './icons.js';
+import { hydrateIcons, icon, SOURCE_ICON, SOURCE_LABEL } from './icons.js';
 import { LyricsView } from './lyrics.js';
 import {
   initApi,
@@ -624,9 +624,20 @@ function renderNow() {
     }
   }
   $('[data-now-title]').textContent = track.title || 'Без названия';
-  $('[data-now-artist]').textContent = track.artist || '—';
-  $('[data-now-album]').textContent = track.album || '';
-  $('[data-now-source]').textContent = { yandex: 'Яндекс Музыка', soundcloud: 'SoundCloud', youtube: 'YouTube' }[track.source] || track.source || '';
+  paintArtists($('[data-now-artists]'), track);
+  // The service is shown as its mark, not as a word.
+  const source = $('[data-now-source]');
+  if (source) {
+    const mark = SOURCE_ICON[track.source];
+    if (mark) {
+      source.hidden = false;
+      source.innerHTML = icon(mark);
+      source.title = SOURCE_LABEL[track.source] || track.source;
+      hydrateIcons(source);
+    } else {
+      source.hidden = true;
+    }
+  }
 
   const likeBtn = $('[data-action="like-track"]');
   if (likeBtn) likeBtn.classList.toggle('is-liked', isLiked(track));
@@ -635,10 +646,53 @@ function renderNow() {
   renderActiveRows();
 }
 
+/**
+ * Artist names as individual buttons.
+ *
+ * A track can credit several artists; each name opens its own page, so clicking
+ * «A, B» does not always land on A. Names without an id stay plain text.
+ */
+function paintArtists(host, track, { className = 'now__artist' } = {}) {
+  if (!host) return;
+  host.innerHTML = '';
+  const trackArtists = Array.isArray(track?.artists) ? track.artists.filter((a) => a && a.name) : [];
+  const fallback = track?.artist ? String(track.artist) : '';
+  const ids = Array.isArray(track?.artist_ids) ? track.artist_ids : [];
+
+  const list = trackArtists.length
+    ? trackArtists
+    : fallback
+      ? fallback.split(',').map((name, index) => ({ id: ids[index] || null, name: name.trim() }))
+      : [];
+
+  if (!list.length) {
+    host.textContent = '—';
+    return;
+  }
+
+  list.forEach((artist, index) => {
+    if (index) host.appendChild(document.createTextNode(', '));
+    if (!artist.id) {
+      host.appendChild(document.createTextNode(artist.name));
+      return;
+    }
+    const button = document.createElement('button');
+    button.className = className;
+    button.type = 'button';
+    button.textContent = artist.name;
+    button.title = artist.name;
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openArtist(artist.id);
+    });
+    host.appendChild(button);
+  });
+}
+
 function renderMini() {
   const track = state.current;
   $('[data-mini-title]').textContent = track ? track.title || 'Без названия' : 'Ничего не играет';
-  $('[data-mini-artist]').textContent = track ? track.artist || '—' : '—';
+  paintArtists($('[data-mini-artists]'), track, { className: 'player__artist-link' });
 
   const cover = track?.cover ? toFileUrl(track.cover) : '';
   const img = $('[data-mini-cover]');
@@ -655,14 +709,18 @@ function renderMini() {
     }
   }
 
+  // The service is a small mark right after the title, not a word.
   const chip = $('[data-mini-source]');
   if (chip) {
-    if (track) {
+    const mark = track ? SOURCE_ICON[track.source] : null;
+    if (track && mark) {
       chip.hidden = false;
-      chip.textContent = { yandex: 'Яндекс', soundcloud: 'SoundCloud', youtube: 'YouTube' }[track.source] || track.source;
-      chip.className = `chip chip--source chip--${track.source || ''}`;
+      chip.className = `player__source player__source--${track.source || ''}`;
+      chip.innerHTML = icon(mark);
+      chip.title = SOURCE_LABEL[track.source] || track.source || '';
     } else {
       chip.hidden = true;
+      chip.innerHTML = '';
     }
   }
 
@@ -830,6 +888,24 @@ function step(delta, { fromEnd = false } = {}) {
   const last = index + delta >= queue.length;
   const first = index + delta < 0;
 
+  // Shuffle: any move inside the queue goes to a random other track, so next
+  // never simply walks the list. Edges still stop the same way below.
+  if (state.shuffle && !(fromEnd && state.repeat === 'one')) {
+    if (fromEnd && state.repeat === 'off') {
+      // Still respect "no repeat": a shuffled queue ends after one full pass.
+    }
+    if (queue.length > 1) {
+      let pick = index;
+      // A different track each time; retry a few times rather than shuffle
+      // the whole array, which would fight the visible order.
+      for (let attempt = 0; attempt < 12 && pick === index; attempt += 1) {
+        pick = Math.floor(Math.random() * queue.length);
+      }
+      playTrack(queue[pick], queue, pick);
+      return;
+    }
+  }
+
   // Without repeat, the queue stops at its edges instead of wrapping.
   if (fromEnd && state.repeat === 'off' && last) {
     state.playing = false;
@@ -955,6 +1031,23 @@ function applyRepeat() {
     glyph.innerHTML = icon(mode === 'one' ? 'repeatOne' : 'repeat');
     glyph.dataset.iconRendered = '';
   }
+}
+
+/** Shuffle is a plain on/off: the order of the queue is not rewritten, only
+ *  which track "next" picks. */
+function toggleShuffle() {
+  state.shuffle = !state.shuffle;
+  applyShuffle();
+  saveLocal();
+  toast(state.shuffle ? 'Перемешивание включено' : 'Перемешивание выключено');
+}
+
+function applyShuffle() {
+  $$('[data-action="toggle-shuffle"]').forEach((button) => {
+    button.classList.toggle('is-on', Boolean(state.shuffle));
+    button.classList.toggle('is-off', !state.shuffle);
+    button.setAttribute('aria-pressed', String(Boolean(state.shuffle)));
+  });
 }
 
 async function loadLyrics(track) {
@@ -2031,22 +2124,14 @@ function bindUi() {
   $$('[data-action="next"]').forEach((node) => node.addEventListener('click', () => step(1)));
   $$('[data-action="prev"]').forEach((node) => node.addEventListener('click', () => step(-1)));
   $$('[data-action="cycle-repeat"]').forEach((node) => node.addEventListener('click', cycleRepeat));
+  $$('[data-action="toggle-shuffle"]').forEach((node) => node.addEventListener('click', toggleShuffle));
   applyRepeat();
+  applyShuffle();
   $('[data-action="refresh-likes"]')?.addEventListener('click', loadLikes);
 
-  // The bar itself opens the full player, like Yandex Music.
-  $$('[data-action="open-now"]').forEach((node) => {
-    node.addEventListener('click', (event) => {
-      if (event.target.closest('[data-action="like-track"]')) return;   // heart stays a heart
-      openNow();
-    });
-    node.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        openNow();
-      }
-    });
-  });
+  // The bar itself opens the full player, like Yandex Music. The overlay
+  // button covers the whole footer, so anywhere that is not a control opens it.
+  $('.player__open')?.addEventListener('click', () => openNow());
   $('[data-action="close-now"]')?.addEventListener('click', (event) => {
     event.stopPropagation();
     closeNow();
@@ -2107,11 +2192,6 @@ function bindUi() {
   $('[data-action="artist-all-tracks"]')?.addEventListener('click', () => openArtistAll('tracks'));
   $('[data-action="artist-all-albums"]')?.addEventListener('click', () => openArtistAll('albums'));
   $$('.rail').forEach((rail) => bindRail(rail));
-  // The artist name in the full player opens their page.
-  $('[data-action="open-artist"]')?.addEventListener('click', () => {
-    const id = state.current?.artist_ids?.[0] || state.artistId;
-    if (id) openArtist(id);
-  });
 
   $$('[data-seek]').forEach((seek) => {
     seek.addEventListener('input', (event) => {
@@ -2122,16 +2202,51 @@ function bindUi() {
     });
   });
 
+  // Volume runs on a 0..200 scale so the slider can be moved in half steps:
+  // 200 is full volume, 1 is half a percent. The engine still gets 0..1.
   $('[data-volume]')?.addEventListener('input', (event) => {
-    const value = Number(event.target.value) / 100;
+    const raw = Number(event.target.value);
+    const value = clampVolume(raw) / 200;
     engine.setVolume(value);
+    paintVolume();
     queueSettingsSave({ volume: value });
   });
+
+  // Popover with the vertical slider: opens on hover of the speaker, stays
+  // open while the pointer is inside it.
+  const volumeBox = $('.volume');
+  const volumePop = $('[data-volume-pop]');
+  if (volumeBox && volumePop) {
+    const show = () => {
+      volumePop.hidden = false;
+    };
+    const hide = () => {
+      volumePop.hidden = true;
+    };
+    volumeBox.addEventListener('pointerenter', show);
+    volumeBox.addEventListener('pointerleave', hide);
+    // The slider is a control: clicks inside it must not reach the bar.
+    volumePop.addEventListener('click', (event) => event.stopPropagation());
+    volumePop.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const input = $('[data-volume]');
+      if (!input) return;
+      const step = event.deltaY > 0 ? -2 : 2;   // one whole unit of 0..100
+      const next = clampVolume(Number(input.value) + step);
+      input.value = String(next);
+      const value = next / 200;
+      engine.setVolume(value);
+      paintVolume();
+      queueSettingsSave({ volume: value });
+    }, { passive: false });
+  }
+
   $('[data-action="toggle-mute"]')?.addEventListener('click', () => {
     const next = engine.audio.volume > 0 ? 0 : settings?.volume || 0.8;
     engine.setVolume(next);
     const input = $('[data-volume]');
-    if (input) input.value = String(Math.round(next * 100));
+    if (input) input.value = String(Math.round(next * 200));
     paintVolume();
   });
 
@@ -2439,6 +2554,18 @@ function paintEqPresets(name) {
   $$('[data-preset]').forEach((node) => node.classList.toggle('is-active', node.dataset.preset === name));
 }
 
+/** Volume steps: 0..200, so one step is half a percent of loudness. */
+function clampVolume(raw) {
+  const value = Math.round(Number(raw) || 0);
+  return Math.min(200, Math.max(0, value));
+}
+
+function volumeLabel(raw) {
+  // 200 on the slider is 100 on the label, and halves show as 12.5.
+  const value = clampVolume(raw) / 2;
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
 function paintVolume() {
   const iconNode = $('[data-volume-icon]');
   if (iconNode) {
@@ -2446,6 +2573,11 @@ function paintVolume() {
     iconNode.dataset.icon = muted ? 'mute' : 'volume';
     iconNode.innerHTML = icon(muted ? 'mute' : 'volume');
   }
+  const slider = $('[data-volume]');
+  const label = $('[data-volume-value]');
+  if (label && slider) label.textContent = volumeLabel(slider.value);
+  const box = $('.volume');
+  if (box) box.classList.toggle('is-muted', engine.audio.volume === 0);
 }
 
 async function pickWallpaper() {
@@ -2542,7 +2674,7 @@ async function boot() {
   paintEqPresets(settings.eqPreset || 'flat');
   engine.setVolume(settings.volume ?? 0.8);
   const volumeInput = $('[data-volume]');
-  if (volumeInput) volumeInput.value = String(Math.round((settings.volume ?? 0.8) * 100));
+  if (volumeInput) volumeInput.value = String(Math.round((settings.volume ?? 0.8) * 200));
   engine.setEnabled(Boolean(settings.eqEnabled));
   paintEqEnabled();
   paintVolume();

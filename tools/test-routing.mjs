@@ -42,10 +42,18 @@ check('search writes hash', hashAfterSearch.includes('q=james'), hashAfterSearch
 // --- 2. open an artist, reload, artist is still open ------------------------
 await page.locator('[data-search-results] .row').first().click();
 await page.waitForTimeout(3500);
+// Open the artist from the full player, where each credited name is a link.
+await page.evaluate(() => {
+  const bar = document.querySelector('.player');
+  const box = bar.getBoundingClientRect();
+  document.querySelector('.player__open')?.click();
+  return box;
+});
+await page.waitForTimeout(4000);
 await page.evaluate(() =>
-  document.querySelector('[data-now-artist]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
+  document.querySelector('[data-now-artists] .now__artist')?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
 );
-await page.waitForTimeout(7000);
+await page.waitForTimeout(8000);
 const artistHash = await hash();
 const artistName = await page.evaluate(() => document.querySelector('[data-artist-title]')?.textContent);
 const artistCards = await page.evaluate(() => document.querySelectorAll('[data-artist-tracks] .tcard').length);
@@ -89,8 +97,13 @@ const back1 = await page.evaluate(() => ({
 }));
 check('back returns to artist rails', back1.view === 'artist' && back1.mode === null, JSON.stringify(back1));
 
-await page.goBack({ waitUntil: 'networkidle' }); // back to search
+await page.goBack({ waitUntil: 'networkidle' }); // back to the player, which is a screen too
 await page.waitForTimeout(6000);
+const backPlayer = await page.evaluate(() => ({ view: document.body.dataset.view, hash: location.hash }));
+check('back returns to the player screen', backPlayer.view === 'now', JSON.stringify(backPlayer));
+
+await page.goBack({ waitUntil: 'networkidle' }); // back to search
+await page.waitForTimeout(7000);
 const back2 = await page.evaluate(() => ({
   view: document.body.dataset.view,
   query: document.querySelector('[data-search-input]')?.value,
@@ -99,6 +112,8 @@ const back2 = await page.evaluate(() => ({
 check('back returns to search', back2.view === 'search', JSON.stringify(back2));
 check('back restores the query', back2.query === 'james taylor', JSON.stringify(back2.query));
 
+await page.goForward({ waitUntil: 'networkidle' }); // forward to the player
+await page.waitForTimeout(6000);
 await page.goForward({ waitUntil: 'networkidle' }); // forward to artist
 await page.waitForTimeout(8000);
 const fwd = await page.evaluate(() => ({ view: document.body.dataset.view, name: document.querySelector('[data-artist-title]')?.textContent }));

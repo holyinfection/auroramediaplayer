@@ -25,6 +25,7 @@ export const state = {
   view: 'search',
   previousView: 'search',
   repeat: 'off',        // off | all | one
+  shuffle: false,       // play the queue in random order
   crossfade: 0,         // seconds, 0 disables it
   // Navigation params. These are mirrored into the URL so a reload or a
   // history move lands on the same screen instead of the default one.
@@ -63,6 +64,7 @@ const LOCAL_KEYS = [
   'queue',
   'queueIndex',
   'repeat',
+  'shuffle',
   // Remembered so a fresh start reopens the last screen. The URL carries the
   // same information for reloads and history moves.
   'view',

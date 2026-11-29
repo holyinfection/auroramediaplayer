@@ -197,6 +197,7 @@
 
 /* player bar */
 .player {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(200px, 1fr) minmax(320px, 2fr) minmax(180px, 1fr);
   align-items: center;
@@ -210,6 +211,19 @@
   border-radius: var(--r-18);
   background: color-mix(in srgb, var(--surface-1) 88%, transparent);
 }
+/* Covers the whole bar, so clicking anywhere that is not a control opens the
+   player. Controls sit above it and keep their own clicks. */
+.player__open {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+.player > *:not(.player__open) { position: relative; z-index: 1; }
 .player__track { display: flex; align-items: center; gap: var(--s-10); min-width: 0; }
 .player__cover {
   width: 56px; height: 56px; flex: none;
@@ -224,14 +238,44 @@
 .player__cover-empty { grid-area: 1 / 1; display: grid; place-items: center; color: var(--ink-3); }
 .player__cover-empty svg { width: 22px; height: 22px; }
 .player__meta { min-width: 0; }
+
+/* Title and the service mark share one line; the mark sits right after the
+   name, small and dimmed, so it labels the track without taking a row. */
+.player__line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .player__title {
   font-size: var(--t-13); font-weight: 640;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-width: 0;
 }
+.player__source {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px; height: 14px;
+  color: var(--ink-3);
+}
+.player__source svg { width: 100%; height: 100%; }
+
 .player__artist {
   font-size: var(--t-12); color: var(--ink-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
+/* Each credited artist is separately clickable, like in the full player. */
+.player__artist-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--dur-1) var(--ease);
+}
+.player__artist-link:hover { color: var(--accent); }
+
 .player__like { color: var(--ink-3); }
 .player__like.is-liked { color: var(--accent); }
 .player__like.is-liked [data-icon] svg path { fill: currentColor; }
@@ -279,8 +323,45 @@
 .scale__input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; margin: 0; }
 
 .player__right { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-6); }
-.volume { display: flex; align-items: center; gap: var(--s-6); }
-.volume__input { width: 88px; accent-color: var(--accent); height: 3px; }
+
+/* Volume: just the speaker at rest. Hovering shows a vertical slider with the
+   number underneath; the slider is hidden otherwise, as in most players. */
+.volume { position: relative; display: flex; align-items: center; }
+.volume__pop {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-8);
+  padding: var(--s-12) var(--s-10);
+  border-radius: var(--r-12, 12px);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-1) 94%, transparent);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.volume__pop[hidden] { display: none; }
+.volume__slider { display: grid; place-items: center; height: 104px; }
+/* A range turned on its side: the track reads bottom-up as louder. */
+.volume__input {
+  width: 104px;
+  height: 4px;
+  margin: 0;
+  accent-color: var(--accent);
+  transform: rotate(-90deg);
+  cursor: pointer;
+}
+.volume__value {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
 
 /* results grid */
 .results {

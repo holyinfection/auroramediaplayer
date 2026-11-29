@@ -99,6 +99,9 @@ export class LyricsView {
       const node = document.createElement('span');
       node.className = isSpace ? 'lyric-word lyric-word--space' : 'lyric-word';
       node.textContent = word.text;
+      // The glow is a second copy of the word, so the text has to be readable
+      // from the DOM as well as from the span's own content.
+      node.dataset.text = word.text;
 
       let wordStart;
       let wordEnd;
@@ -154,6 +157,18 @@ export class LyricsView {
     if (!line) return;
 
     if (index !== this.activeIndex) {
+      // The line being left is finished: without this its last word keeps the
+      // progress it happened to have when the next line took over, so a line
+      // visibly ends before its fill completes.
+      const previous = this.lines[this.activeIndex];
+      if (previous) {
+        previous.words.forEach((word) => {
+          if (word.p !== 1) {
+            word.p = 1;
+            word.node.style.setProperty('--p', '100%');
+          }
+        });
+      }
       this.activeIndex = index;
       this.lines.forEach((item, i) => {
         item.node.classList.toggle('is-active', i === index);

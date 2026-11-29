@@ -142,21 +142,27 @@
                   </div>
 
                   <div class="now__meta">
-                    <div class="artifact__source" data-now-source>—</div>
+                    <div class="artifact__source" data-now-source hidden></div>
                     <h1 class="artifact__title" data-now-title>—</h1>
-                    <button class="now__artist" data-action="open-artist" data-now-artist>—</button>
-                    <div class="artifact__album" data-now-album></div>
+                    <div class="now__artists" data-now-artists></div>
                   </div>
 
                   <div class="now__transport">
                     <div class="transport">
-                      <button class="iconbtn iconbtn--state is-off" data-action="cycle-repeat" aria-label="Повтор" title="Повтор выключен">
-                        <span data-icon="repeat" data-repeat-icon></span>
-                      </button>
-                      <button class="iconbtn" data-action="prev" aria-label="Предыдущий трек"><span data-icon="prev"></span></button>
+                      <div class="transport__side transport__side--left">
+                        <button class="iconbtn" data-action="toggle-shuffle" aria-label="Перемешать" title="Перемешать">
+                          <span data-icon="shuffle"></span>
+                        </button>
+                        <button class="iconbtn iconbtn--state is-off" data-action="cycle-repeat" aria-label="Повтор" title="Повтор выключен">
+                          <span data-icon="repeat" data-repeat-icon></span>
+                        </button>
+                        <button class="iconbtn" data-action="prev" aria-label="Предыдущий трек"><span data-icon="prev"></span></button>
+                      </div>
                       <button class="playbtn playbtn--lg" data-action="toggle" aria-label="Играть"><span data-icon="play" data-play-icon></span></button>
-                      <button class="iconbtn" data-action="next" aria-label="Следующий трек"><span data-icon="next"></span></button>
-                      <button class="iconbtn" data-action="toggle-eq" aria-label="Эквалайзер"><span data-icon="sliders"></span></button>
+                      <div class="transport__side transport__side--right">
+                        <button class="iconbtn" data-action="next" aria-label="Следующий трек"><span data-icon="next"></span></button>
+                        <button class="iconbtn" data-action="toggle-eq" aria-label="Эквалайзер"><span data-icon="sliders"></span></button>
+                      </div>
                     </div>
                     <div class="timeline">
                       <span class="mono time" data-time-current>0:00</span>
@@ -504,23 +510,25 @@
     </div>
 
     <footer class="player" data-player>
-      <button class="player__grip" data-action="open-now" aria-label="Открыть плеер">
-        <span data-icon="chevronUp"></span>
-      </button>
-      <div class="player__track" data-action="open-now" role="button" tabindex="0" aria-label="Открыть плеер">
+      <!-- The whole bar opens the player; controls inside stop the event. -->
+      <button class="player__open" data-action="open-now" aria-label="Открыть плеер"></button>
+      <div class="player__track">
         <div class="player__cover"><img data-mini-cover alt="" /><span class="player__cover-empty" data-mini-cover-empty>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
         </span></div>
         <div class="player__meta">
-          <div class="player__title" data-mini-title>Ничего не играет</div>
-          <div class="player__artist" data-mini-artist>—</div>
+          <div class="player__line">
+            <div class="player__title" data-mini-title>Ничего не играет</div>
+            <span class="player__source" data-mini-source hidden></span>
+          </div>
+          <div class="player__artist" data-mini-artists>—</div>
         </div>
-        <span class="chip chip--source" data-mini-source hidden></span>
         <button class="iconbtn player__like" data-action="like-track" aria-label="В лайки"><span data-icon="heart"></span></button>
       </div>
 
       <div class="player__center">
         <div class="transport">
+          <button class="iconbtn" data-action="toggle-shuffle" aria-label="Перемешать" title="Перемешать"><span data-icon="shuffle"></span></button>
           <button class="iconbtn" data-action="prev" aria-label="Предыдущий трек"><span data-icon="prev"></span></button>
           <button class="playbtn" data-action="toggle" aria-label="Играть"><span data-icon="play" data-play-icon></span></button>
           <button class="iconbtn" data-action="next" aria-label="Следующий трек"><span data-icon="next"></span></button>
@@ -543,7 +551,14 @@
         <button class="iconbtn" data-action="toggle-lyrics" aria-label="Текст"><span data-icon="text"></span></button>
         <div class="volume">
           <button class="iconbtn" data-action="toggle-mute" aria-label="Звук"><span data-icon="volume" data-volume-icon></span></button>
-          <input type="range" class="volume__input" min="0" max="100" value="80" data-volume aria-label="Громкость" />
+          <!-- Shown on hover of the button, as a vertical slider with the
+               number underneath. The scale runs 0..200 to give half steps. -->
+          <div class="volume__pop" data-volume-pop hidden>
+            <div class="volume__slider">
+              <input type="range" class="volume__input" min="0" max="200" value="160" step="1" data-volume aria-label="Громкость" />
+            </div>
+            <span class="volume__value" data-volume-value>80</span>
+          </div>
         </div>
       </div>
     </footer>

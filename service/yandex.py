@@ -290,6 +290,13 @@ class YandexSession:
             "id": str(track.get("id")),
             "album_id": str(album.get("id")) if album.get("id") else None,
             "artist_ids": [str(a.get("id")) for a in artists if a.get("id")],
+            # Names paired with ids, so the interface can link each artist
+            # separately instead of opening whichever happens to be first.
+            "artists": [
+                {"id": str(a.get("id")), "name": a.get("name") or ""}
+                for a in artists
+                if a.get("id") and a.get("name")
+            ],
             "title": track.get("title") or "Без названия",
             "artist": artist_names or "Неизвестен",
             "album": album.get("title") or "",
