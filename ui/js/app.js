@@ -2953,16 +2953,14 @@ function bindUpdates() {
       if (!reply?.to) return;
       const parts = updateVeil();
       if (!parts.veil) return;
-      setVeil(true);
-      parts.veil.dataset.state = 'done';
-      if (parts.phase) parts.phase.textContent = 'Готово';
-      if (parts.title) parts.title.textContent = 'Обновление установлено';
+      // Going through paintVeil() keeps the mark, the arc and the bar consistent
+      // with every other state; only the copy needs the version numbers.
+      paintVeil({ state: 'done', percent: 100 }, { percent: 100, version: reply.to });
       if (parts.sub) {
         parts.sub.textContent = reply.from
           ? `Aurora ${reply.from} обновилась до ${reply.to}. Можно слушать дальше.`
           : `Версия ${reply.to}. Можно слушать дальше.`;
       }
-      if (parts.fill) parts.fill.style.width = '100%';
       if (parts.percent) parts.percent.textContent = '';
       if (parts.size) parts.size.textContent = `версия ${reply.to}`;
       // Nothing to click here: the veil fades on its own.
