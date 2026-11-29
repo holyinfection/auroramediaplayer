@@ -120,6 +120,33 @@ check('active line is semi-transparent', /\/ ?0\.\d+|rgba\(/.test(lyrics.activeC
 check('glow is applied to sung words', /blur/.test(lyrics.glowRule || ''), String(lyrics.glowRule));
 check('lyrics column got wider', lyrics.lyricsWidth > 500, String(lyrics.lyricsWidth));
 
+// The sweep must finish before the next line starts, so a pause between lines
+// is silent instead of being slowly painted through.
+const pauseCheck = await page.evaluate(async () => {
+  const el = window.__audioEl;
+  const lines = [...document.querySelectorAll('.lyric-line')];
+  const times = lines.map((l) => Number(l.dataset.time));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let idx = -1;
+  for (let i = 0; i < lines.length - 1; i += 1) {
+    if (times[i + 1] - times[i] > 5) { idx = i; break; }
+  }
+  if (idx < 0) return null;
+  const start = times[idx];
+  const next = times[idx + 1];
+  const line = lines[idx];
+  let fullAt = null;
+  for (let t = start; t < next; t += 0.2) {
+    el.currentTime = t;
+    await wait(40);
+    const ps = [...line.querySelectorAll('.lyric-word')].map((w) => parseFloat(w.style.getPropertyValue('--p') || '0'));
+    if (ps.length && ps.every((v) => v >= 99.5)) { fullAt = t; break; }
+  }
+  return { gap: +(next - start).toFixed(1), fullAt: fullAt === null ? null : +fullAt.toFixed(1), silence: fullAt === null ? null : +(next - fullAt).toFixed(1) };
+});
+check('the sweep stops before the pause', pauseCheck !== null && pauseCheck.fullAt !== null, JSON.stringify(pauseCheck));
+check('a real silence follows the sweep', pauseCheck !== null && pauseCheck.silence >= 0.4, JSON.stringify(pauseCheck));
+
 // A line that has been left keeps no highlight: it is history, not filled.
 await page.evaluate(() => {
   const el = window.__audioEl;

@@ -136,19 +136,21 @@ check('no lyrics centres the block', Math.abs(noLyrics.centreX - noLyrics.winX) 
 // of whatever the search happened to return first.
 const hasWords = await page.evaluate(() => Boolean(document.querySelector('.lyric-line')));
 if (!hasWords) {
-  await page.evaluate(() => document.querySelector('[data-action="close-now"]')?.click());
-  await page.waitForTimeout(2500);
+  // Straight to the search screen: closing the player would step back through
+  // history, which is not necessarily where the search box lives.
+  await page.evaluate(() => {
+    document.querySelector('[data-action="close-now"]')?.click();
+  });
+  await page.waitForTimeout(2000);
+  await page.evaluate(() => document.querySelector('[data-goto="search"]')?.click());
+  await page.waitForTimeout(1500);
   await page.locator('[data-search-input]').first().fill('fire and rain james taylor');
   await page.locator('[data-search-input]').first().press('Enter');
-  await page.waitForTimeout(6000);
+  await page.waitForTimeout(7000);
   await page.locator('[data-search-results] .row').first().click();
-  await page.waitForTimeout(6000);
-  await page.evaluate(() => {
-    const box = document.querySelector('.player').getBoundingClientRect();
-    document.querySelector('.player__open')?.click();
-    return box;
-  });
-  await page.waitForTimeout(4000);
+  await page.waitForTimeout(7000);
+  await page.evaluate(() => document.querySelector('.player__open')?.click());
+  await page.waitForTimeout(5000);
 }
 await page.evaluate(() => { const el = window.__audioEl; if (el) el.currentTime = 55; });
 await page.waitForTimeout(2500);

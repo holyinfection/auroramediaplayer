@@ -10,6 +10,14 @@ import { $, escapeHtml } from './dom.js';
 // A line shorter than this cannot plausibly be spread word by word.
 const MIN_SPREAD = 0.6;
 const MAX_SPREAD = 12;
+// Most sources only time whole lines, and a line's slot runs until the next
+// line begins — pauses included. Spreading the sweep over that whole slot made
+// the highlight trail the voice and keep crawling through silence. So the sung
+// time is estimated from how much text there is: characters per second, with a
+// floor so short lines do not flash past.
+const SING_RATE = 11;     // characters per second of sung text
+const SING_FLOOR = 1.2;   // seconds a line is never shorter than
+const PAUSE_TAIL = 0.15;  // silence kept before the next line may start
 
 function splitWords(text) {
   return String(text || '').split(/(\s+)/).filter((token) => token.length);
@@ -103,9 +111,23 @@ export class LyricsView {
     if (!source.length) return [];
     const hasTiming = source.some((word) => Number.isFinite(word.time));
 
+    // How long the line is actually sung. With real word timings that is known;
+    // without them it is estimated from the text, because the slot to the next
+    // line includes any pause and is therefore not the length of the singing.
+    const gap = Math.max(0, end - start);
+    const chars = String(line.text || '').replace(/\s+/g, '').length;
+    const sung = hasTiming
+      ? gap
+      : Math.min(
+          Math.max(MIN_SPREAD, Math.min(MAX_SPREAD, chars / SING_RATE), SING_FLOOR),
+          gap,
+        );
+    // The sweep stops PAUSE_TAIL before the next line at the latest, so the
+    // tail of a pause is never painted.
+    const sungEnd = hasTiming ? start + sung : Math.min(start + sung, end - PAUSE_TAIL);
+
     const weights = source.map((word) => Math.max(1, String(word.text).replace(/\s+/g, '').length));
     const total = weights.reduce((sum, value) => sum + value, 0);
-    const span = Math.max(MIN_SPREAD, end - start);
     let cursor = start;
 
     return source.map((word, index) => {
@@ -122,10 +144,10 @@ export class LyricsView {
       if (hasTiming && Number.isFinite(word.time)) {
         wordStart = word.time;
         const following = source.slice(index + 1).find((item) => Number.isFinite(item.time));
-        wordEnd = following ? following.time : start + span;
+        wordEnd = following ? following.time : start + gap;
       } else {
         wordStart = cursor;
-        wordEnd = cursor + (weights[index] / total) * span;
+        wordEnd = cursor + (weights[index] / total) * Math.max(0, sungEnd - start);
       }
       cursor = wordEnd;
 
