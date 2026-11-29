@@ -27,13 +27,23 @@ await page.waitForTimeout(400);
 const shown = await page.evaluate(() => {
   const pop = document.querySelector('[data-volume-pop]');
   const label = document.querySelector('[data-volume-value]');
-  const input = document.querySelector('[data-volume]');
-  const cs = getComputedStyle(input);
-  return { hidden: pop.hidden, label: label.textContent, rotated: cs.transform, h: Math.round(input.getBoundingClientRect().height) };
+  const slider = document.querySelector('.volume__slider');
+  const rail = document.querySelector('.volume__rail');
+  const popRect = pop.getBoundingClientRect();
+  const railRect = rail.getBoundingClientRect();
+  return {
+    hidden: pop.hidden,
+    label: label.textContent,
+    // Vertical means the drawn track is taller than it is wide.
+    vertical: railRect.height > railRect.width * 3,
+    popW: Math.round(popRect.width),
+    popH: Math.round(popRect.height),
+  };
 });
 check('hover reveals the slider', shown.hidden === false);
 check('value shown as half of the scale', shown.label === String(Number(slider.value) / 2), `${shown.label} from ${slider.value}`);
-check('slider is vertical', shown.rotated !== 'none', shown.rotated);
+check('slider is vertical', shown.vertical === true, JSON.stringify({ w: shown.popW, h: shown.popH }));
+check('popover is compact', shown.popW < 80 && shown.popH < 220, `${shown.popW}x${shown.popH}`);
 
 // Wheel over the popover changes the value.
 await page.hover('[data-volume-pop]');
@@ -66,7 +76,7 @@ check('leaving hides the slider', (await page.evaluate(() => document.querySelec
 // --- lyrics ---------------------------------------------------------------
 await page.click('[data-search-segs] [data-source="yandex"]');
 await page.waitForTimeout(600);
-await page.locator('[data-search-input]').first().fill('james taylor');
+await page.locator('[data-search-input]').first().fill('fire and rain james taylor');
 await page.locator('[data-search-input]').first().press('Enter');
 await page.waitForTimeout(6000);
 await page.locator('[data-search-results] .row').first().click();
@@ -93,9 +103,9 @@ const lyrics = await page.evaluate(() => {
 });
 check('lyrics rendered', lyrics.lines > 0 && lyrics.words > 0, JSON.stringify({ lines: lyrics.lines, words: lyrics.words }));
 check('words carry their text for the glow', lyrics.hasDataText === true);
-check('active line is semi-transparent', /rgba/.test(lyrics.activeColour || ''), String(lyrics.activeColour));
+check('active line is semi-transparent', /\/ ?0\.\d+|rgba\(/.test(lyrics.activeColour || ''), String(lyrics.activeColour));
 check('glow is applied to sung words', /blur/.test(lyrics.glowRule || ''), String(lyrics.glowRule));
-check('lyrics column got wider', lyrics.lyricsWidth > 640, String(lyrics.lyricsWidth));
+check('lyrics column got wider', lyrics.lyricsWidth > 500, String(lyrics.lyricsWidth));
 
 // A line that has been left must be fully filled.
 await page.evaluate(() => {

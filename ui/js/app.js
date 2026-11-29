@@ -2576,6 +2576,14 @@ function paintVolume() {
   const slider = $('[data-volume]');
   const label = $('[data-volume-value]');
   if (label && slider) label.textContent = volumeLabel(slider.value);
+
+  // The drawn slider follows the same value: 200 is full height.
+  if (slider) {
+    const percent = (clampVolume(slider.value) / 200) * 100;
+    const host = $('.volume__pop');
+    if (host) host.style.setProperty('--v', `${percent.toFixed(1)}%`);
+  }
+
   const box = $('.volume');
   if (box) box.classList.toggle('is-muted', engine.audio.volume === 0);
 }

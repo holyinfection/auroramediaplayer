@@ -346,15 +346,68 @@
   -webkit-backdrop-filter: blur(18px);
 }
 .volume__pop[hidden] { display: none; }
-.volume__slider { display: grid; place-items: center; height: 104px; }
-/* A range turned on its side: the track reads bottom-up as louder. */
+
+/* A vertical slider drawn by hand. A rotated native range keeps its horizontal
+   box, which made the popover huge and left the track a hairline; this one has
+   a real vertical track, a visible fill and a round head. */
+.volume__slider {
+  position: relative;
+  width: 26px;
+  height: 110px;
+  display: grid;
+  place-items: center;
+}
+.volume__rail {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  /* The empty part stays visible even when the accent is a dark colour. */
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  overflow: hidden;
+}
+/* Grows from the bottom up: height is the loudness, anchored at the floor. */
+.volume__fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--v, 80%);
+  border-radius: 999px;
+  /* Brightened toward white so a very dark accent still reads as "filled". */
+  background: color-mix(in srgb, var(--accent) 82%, #fff);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.volume__head {
+  position: absolute;
+  left: 50%;
+  /* 0% sits at the bottom, 100% at the top. */
+  bottom: calc(var(--v, 80%) - 6px);
+  width: 12px;
+  height: 12px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 82%, #fff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bg) 70%, transparent);
+  pointer-events: none;
+}
 .volume__input {
-  width: 104px;
-  height: 4px;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   margin: 0;
-  accent-color: var(--accent);
-  transform: rotate(-90deg);
+  opacity: 0;
   cursor: pointer;
+  /* A native vertical range keeps the drag direction right without rotating
+     the box, so the hit area matches what the user sees. */
+  writing-mode: vertical-lr;
+  direction: rtl;
+  appearance: slider-vertical;
+  -webkit-appearance: slider-vertical;
 }
 .volume__value {
   font-family: var(--font-mono);

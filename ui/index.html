@@ -554,7 +554,9 @@
           <!-- Shown on hover of the button, as a vertical slider with the
                number underneath. The scale runs 0..200 to give half steps. -->
           <div class="volume__pop" data-volume-pop hidden>
-            <div class="volume__slider">
+            <div class="volume__slider" data-volume-slider>
+              <div class="volume__rail"><div class="volume__fill" data-volume-fill></div></div>
+              <div class="volume__head" data-volume-head></div>
               <input type="range" class="volume__input" min="0" max="200" value="160" step="1" data-volume aria-label="Громкость" />
             </div>
             <span class="volume__value" data-volume-value>80</span>
