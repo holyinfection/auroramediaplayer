@@ -37,11 +37,6 @@ const paths = {
   chevronDown: '<path d="m6 9.5 6 6 6-6"/>',
   chevronLeft: '<path d="m14.5 6-6 6 6 6"/>',
   chevronRight: '<path d="m9.5 6 6 6-6 6"/>',
-
-  // Source marks, drawn as simple glyphs instead of brand logos.
-  yandexMark: '<circle cx="12" cy="12" r="8.4"/><path d="M13.6 6.6v10.8M13.6 6.6c2.2 0 3.4 1.5 3.4 3.4s-1.2 3.4-3.4 3.4h0"/>',
-  soundcloudMark: '<path d="M3.6 15.4a2.4 2.4 0 0 1 2.4-2.4M7.2 15.4v-4a1.9 1.9 0 0 1 3.8 0v4M11.4 15.4V9.2a1.9 1.9 0 0 1 3.8 0v6.2"/><path d="M15.8 15.4a3 3 0 0 1 3-3 3 3 0 0 1 2.8 1.9 3 3 0 0 1-2.8 4.1H6"/>',
-  youtubeMark: '<rect x="3.4" y="6.4" width="17.2" height="11.2" rx="3.6"/><path d="M10.6 9.8 15 12l-4.4 2.2z" fill="currentColor" stroke="none"/>',
 };
 
 export function icon(name) {
@@ -68,8 +63,20 @@ export const SOURCE_LABEL = {
   youtube: 'YouTube Music',
 };
 
+/** Brand marks, the real artwork kept in ui/img. */
 export const SOURCE_ICON = {
-  yandex: 'yandexMark',
-  soundcloud: 'soundcloudMark',
-  youtube: 'youtubeMark',
+  yandex: 'img/yandex.svg',
+  soundcloud: 'img/soundcloud.svg',
+  youtube: 'img/youtube.svg',
 };
+
+/**
+ * A real brand logo as an <img>. The files are already white, so they need no
+ * filtering: colour comes from the surrounding text only when we ask for it.
+ */
+export function sourceMark(source, className = '') {
+  const src = SOURCE_ICON[source];
+  if (!src) return '';
+  const label = SOURCE_LABEL[source] || source;
+  return `<img class="source-mark ${className}" src="${src}" alt="${label}" title="${label}" draggable="false" />`;
+}

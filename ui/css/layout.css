@@ -34,8 +34,10 @@
   display: grid;
   grid-template-columns: var(--rail-w) 1fr;
   gap: var(--s-12);
-  /* No bottom padding: the player carries its own gap to the window edge. */
-  padding: 0 var(--s-12);
+  /* The player carries its own gap to the window edge, but the panes above it
+     need breathing room of their own: without this the sidebar sits flush
+     against the player bar. */
+  padding: 0 var(--s-12) var(--s-12);
   min-height: 0;
 }
 
@@ -212,18 +214,36 @@
   background: color-mix(in srgb, var(--surface-1) 88%, transparent);
 }
 /* Covers the whole bar, so clicking anywhere that is not a control opens the
-   player. Controls sit above it and keep their own clicks. */
+   player. The three columns sit above it but are transparent to the pointer;
+   only real controls take their clicks back. Raising the whole column instead
+   left dead strips across the bar, which is why only a sliver at the top edge
+   used to work. */
 .player__open {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: 1;
   padding: 0;
   border: 0;
   border-radius: inherit;
   background: none;
   cursor: pointer;
 }
-.player > *:not(.player__open) { position: relative; z-index: 1; }
+.player > *:not(.player__open) {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+/* Anything interactive opts back in. */
+.player__like,
+.player__right,
+.player .transport button,
+.player .transport__side,
+.player .scale,
+.player .iconbtn,
+.player .playbtn,
+.player .volume,
+.player .volume__pop,
+.player .timeline { pointer-events: auto; }
 .player__track { display: flex; align-items: center; gap: var(--s-10); min-width: 0; }
 .player__cover {
   width: 56px; height: 56px; flex: none;

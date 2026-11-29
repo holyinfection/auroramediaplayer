@@ -240,12 +240,16 @@ body.is-now .body { grid-template-columns: 1fr; }
 .stage__close {
   position: absolute;
   top: var(--s-6);
-  left: 50%;
-  transform: translateX(-50%);
+  /* Centred by inset + auto margins, not by a transform: the shared press
+     animation sets scale() on :active, and that would wipe a translateX and
+     shove the arrow sideways on every click. */
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: 40px;
   z-index: 3;
   display: grid;
   place-items: center;
-  width: 40px;
   height: 40px;
   border-radius: 50%;
   border: 0;
@@ -258,8 +262,6 @@ body.is-now .body { grid-template-columns: 1fr; }
 /* The chevron is drawn by the shared icon helper with stroke-width 1.5 in the
    SVG attribute; a CSS stroke overrides it so the arrow actually reads. */
 .stage__close [data-icon] svg { width: 100%; height: 100%; stroke-width: 2.6; }
-
-.stage__content { position: relative; height: 100%; }
 
 /* ----------------------------------------------------------- the artist */
 /* Artist chips sit above the search results and lead into the artist page. */
@@ -834,17 +836,17 @@ body.is-now .body { grid-template-columns: 1fr; }
 .now__actions { display: flex; align-items: center; gap: var(--s-8); flex-wrap: wrap; }
 .now__actions .btn { white-space: nowrap; }
 
-/* Right column: bare words, nothing framing them. */
+/* Right column: bare words, nothing framing them. The column keeps the full
+   height of the row so the active line can sit on the middle of the screen;
+   it must not be shrunk to fit its content, which is what pulled the words
+   out of centre. */
 .now__lyrics {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  /* The words are centred in their column and the active line sits in the
-     middle of the screen. The top padding keeps the first visible line clear
-     of the collapse button that floats above the block. */
-  justify-content: center;
-  padding-top: var(--s-32, 32px);
+  height: 100%;
+  align-self: stretch;
 }
 .now .lyrics {
   position: relative;
@@ -853,6 +855,7 @@ body.is-now .body { grid-template-columns: 1fr; }
   min-height: 0;
   height: 100%;
   max-height: 100%;
+  overflow: hidden;
   background: none;
   border: none;
   box-shadow: none;
@@ -864,14 +867,28 @@ body.is-now .body { grid-template-columns: 1fr; }
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  /* Room above and below so the first and last line can still reach the
-     centre of the screen. */
-  padding: 42vh 0;
+  /* Positioned so each line's offsetTop is measured against the scroll box
+     itself, which lets the centring be computed without trusting scrollTop. */
+  position: relative;
   scrollbar-width: none;
   mask-image: linear-gradient(to bottom, transparent 0, #000 16%, #000 84%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16%, #000 84%, transparent 100%);
 }
 .now .lyrics__body::-webkit-scrollbar { width: 0; height: 0; }
+
+/* Space above the first line and below the last, so both can still reach the
+   middle of the screen. These are children of the scroll box, not padding on
+   it: padding would grow the box itself past the column, and the fade mask
+   would then fall outside the visible area. */
+.lyrics__pad { flex: none; height: 42vh; pointer-events: none; }
+
+/* No words for this track: the column is gone and the block stands alone, so
+   the cover, the metadata and the transport are centred in the window. */
+.now--no-lyrics {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+.now--no-lyrics .now__lyrics { display: none; }
 
 /* --------------------------------------------------- word highlight */
 /* The highlight fills each word left to right like water rising in a glass,
@@ -928,16 +945,23 @@ body.is-now .body { grid-template-columns: 1fr; }
   transition: background-image 90ms linear;
 }
 
-/* The sung part glows around itself. Only the painted part is lit: the glow
-   comes from a second copy of the word clipped to the same gradient, so the
-   text ahead of the playhead stays perfectly flat. */
+/* The sung part glows around itself, and only on the line being sung. The glow
+   is a second copy of the word clipped to the same gradient, so the text ahead
+   of the playhead stays flat. Lines that are not active keep ::after empty:
+   lighting them up was both wrong and expensive to repaint on every switch. */
 .lyric-word::after {
-  content: attr(data-text);
+  content: '';
   position: absolute;
   left: 0;
   top: 0;
   width: 100%;
   pointer-events: none;
+  filter: blur(6px);
+  opacity: 0;
+  z-index: -1;
+}
+.lyric-line.is-active .lyric-word::after {
+  content: attr(data-text);
   background-image: linear-gradient(
     90deg,
     var(--accent) 0 var(--p, 0%),
@@ -946,9 +970,7 @@ body.is-now .body { grid-template-columns: 1fr; }
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  filter: blur(6px);
   opacity: 0.85;
-  z-index: -1;
 }
 
 /* The space tokens keep their width but must still allow a line break,

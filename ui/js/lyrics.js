@@ -51,6 +51,11 @@ export class LyricsView {
       this.body.appendChild(block);
       return;
     }
+
+    // Slack above and below so the first and last lines can reach the middle.
+    // It lives inside the scroll box as spacers rather than as padding, which
+    // would enlarge the box past its column and push the fade mask away.
+    this.body.appendChild(this._spacer());
     if (this.state) this.state.textContent = '';
 
     data.lines.forEach((line, index) => {
@@ -73,6 +78,15 @@ export class LyricsView {
       this.body.appendChild(node);
       this.lines.push({ start, end, node, words });
     });
+
+    this.body.appendChild(this._spacer());
+  }
+
+  /** Half a screen of empty space, used above and below the words. */
+  _spacer() {
+    const spacer = document.createElement('div');
+    spacer.className = 'lyrics__pad';
+    return spacer;
   }
 
   /**
@@ -157,15 +171,16 @@ export class LyricsView {
     if (!line) return;
 
     if (index !== this.activeIndex) {
-      // The line being left is finished: without this its last word keeps the
-      // progress it happened to have when the next line took over, so a line
-      // visibly ends before its fill completes.
+      // The line being left is not filled to the end. Finishing the fill here
+      // would repaint every word of the previous line in the same frame that
+      // the new line lights up, which is what made the switch stutter. The
+      // old line just loses its highlight instead: no catch-up, no glow.
       const previous = this.lines[this.activeIndex];
       if (previous) {
         previous.words.forEach((word) => {
-          if (word.p !== 1) {
-            word.p = 1;
-            word.node.style.setProperty('--p', '100%');
+          if (word.p !== -1) {
+            word.p = -1;
+            word.node.style.setProperty('--p', '0%');
           }
         });
       }
@@ -175,6 +190,7 @@ export class LyricsView {
         item.node.classList.toggle('is-past', i < index);
       });
       this._scrollTo(line.node);
+      this._recentreAfterTransition(line.node);
     }
 
     this._paintWords(line, seconds);
@@ -196,20 +212,38 @@ export class LyricsView {
     });
   }
 
-  _scrollTo(node) {
+  _scrollTo(node, { instant = false } = {}) {
     const body = this.body;
     if (!body) return;
-    // The active line is held in the middle of the column, not just scrolled
-    // into view. Instant on the first paint (an animated jump from the top
-    // looks broken when the player opens), smooth afterwards.
-    const target = node.offsetTop - body.clientHeight / 2 + node.offsetHeight / 2;
-    const top = Math.max(0, target);
-    if (this._firstScroll) {
+    // Computed from absolute content coordinates, never from the current
+    // scrollTop: a smooth scroll is usually still in flight when the next line
+    // takes over, and a delta measured mid-animation lands the line tens of
+    // pixels off centre. The body is the offset parent (position: relative), so
+    // offsetTop is a stable coordinate inside the scroll box.
+    const bodyTop = body.getBoundingClientRect().top;
+    const contentCentre = node.offsetTop + node.offsetHeight / 2;
+    const targetOffset = window.innerHeight / 2 - bodyTop; // body top -> window middle
+    const top = Math.max(0, contentCentre - targetOffset);
+    if (instant || this._firstScroll) {
       this._firstScroll = false;
-      body.scrollTop = top;
+      // 'auto' cancels any smooth scroll already running, which would otherwise
+      // keep pulling the line away from where it was just placed.
+      body.scrollTo({ top, behavior: 'auto' });
       return;
     }
     body.scrollTo({ top, behavior: 'smooth' });
+  }
+
+  /**
+   * The active line grows while its neighbours shrink, so the height used for
+   * the first scroll is stale by the time the animation ends and the line ends
+   * up tens of pixels off centre. Correct it once the transition has settled.
+   */
+  _recentreAfterTransition(node) {
+    clearTimeout(this._recentreTimer);
+    this._recentreTimer = setTimeout(() => {
+      if (this.lines[this.activeIndex]?.node === node) this._scrollTo(node, { instant: true });
+    }, 460);
   }
 
   /** Re-centre after a layout change, e.g. when the player opens. */

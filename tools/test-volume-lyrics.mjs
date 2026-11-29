@@ -120,7 +120,7 @@ check('active line is semi-transparent', /\/ ?0\.\d+|rgba\(/.test(lyrics.activeC
 check('glow is applied to sung words', /blur/.test(lyrics.glowRule || ''), String(lyrics.glowRule));
 check('lyrics column got wider', lyrics.lyricsWidth > 500, String(lyrics.lyricsWidth));
 
-// A line that has been left must be fully filled.
+// A line that has been left keeps no highlight: it is history, not filled.
 await page.evaluate(() => {
   const el = window.__audioEl;
   if (el) { el.currentTime = Math.min(el.duration || 30, 25); }
@@ -128,11 +128,17 @@ await page.evaluate(() => {
 await page.waitForTimeout(2500);
 const fill = await page.evaluate(() => {
   const past = [...document.querySelectorAll('.lyric-line.is-past .lyric-word')];
-  if (!past.length) return { checked: 0, allFull: true };
+  if (!past.length) return { checked: 0, allCleared: true };
   const values = past.map((w) => w.style.getPropertyValue('--p'));
-  return { checked: values.length, allFull: values.every((v) => v === '100%' || v === '100.0%') };
+  const glows = past.map((w) => getComputedStyle(w, '::after').content);
+  return {
+    checked: values.length,
+    allCleared: values.every((v) => v === '0%' || v === ''),
+    noGlow: glows.every((g) => g === '""'),
+  };
 });
-check('past lines are fully filled', fill.allFull === true, JSON.stringify(fill));
+check('past lines lose their fill instead of finishing it', fill.allCleared === true, JSON.stringify(fill));
+check('past lines carry no glow', fill.noGlow === true, JSON.stringify(fill));
 
 await page.screenshot({ path: 'shots/review/55-player.png' });
 console.log(log.join('\n'));

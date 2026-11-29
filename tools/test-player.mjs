@@ -40,8 +40,9 @@ const mini = await page.evaluate(() => {
     shuffle: Boolean(q('.player__center [data-action="toggle-shuffle"]')),
     grip: Boolean(q('.player__grip')),
     overAll: Boolean(q('.player__open')),
-    sourceIcon: Boolean(q('[data-mini-source] svg')),
+    sourceIcon: Boolean(q('[data-mini-source] img, [data-mini-source] svg')),
     sourceText: (q('[data-mini-source]')?.textContent || '').trim(),
+    sourceFile: q('[data-mini-source] img')?.getAttribute('src') || null,
     artistLinks: document.querySelectorAll('[data-mini-artists] .player__artist-link').length,
     transportButtons: document.querySelectorAll('.player__center .transport > *').length,
     openRect: (() => { const r = q('.player__open')?.getBoundingClientRect(); const p = player.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height), pw: Math.round(p.width), ph: Math.round(p.height) } : null; })(),
@@ -50,7 +51,7 @@ const mini = await page.evaluate(() => {
 check('mini has shuffle', mini.shuffle === true);
 check('mini grip removed', mini.grip === false);
 check('mini bar covers whole footer', mini.openRect && mini.openRect.w >= mini.openRect.pw - 4 && mini.openRect.h >= mini.openRect.ph - 4, JSON.stringify(mini.openRect));
-check('mini source is an icon', mini.sourceIcon === true && mini.sourceText === '', JSON.stringify([mini.sourceIcon, mini.sourceText]));
+check('mini source is a real logo', mini.sourceIcon === true && mini.sourceText === '' && /img\/(yandex|soundcloud|youtube)\.svg/.test(mini.sourceFile || ''), JSON.stringify([mini.sourceIcon, mini.sourceFile]));
 check('mini artist links exist', mini.artistLinks >= 1, String(mini.artistLinks));
 check('mini transport has 5 buttons', mini.transportButtons === 5, String(mini.transportButtons));
 
@@ -88,7 +89,8 @@ const now = await page.evaluate(() => {
     screenCentre: Math.round(screen.w / 2),
     closeAboveMeta: r && meta ? r.bottom <= meta.getBoundingClientRect().top + 4 : null,
     albumGone: !q('[data-now-album]'),
-    sourceIcon: Boolean(q('[data-now-source] svg')),
+    sourceIcon: Boolean(q('[data-now-source] img, [data-now-source] svg')),
+    sourceFile: q('[data-now-source] img')?.getAttribute('src') || null,
     artistLinks: document.querySelectorAll('[data-now-artists] .now__artist').length,
     artLeft: art ? Math.round(art.getBoundingClientRect().left) : null,
     metaLeft: meta ? Math.round(meta.getBoundingClientRect().left) : null,
@@ -110,11 +112,79 @@ check('close button has no border', now.closeBorder === '0px', String(now.closeB
 check('close arrow is bolder', parseFloat(now.closeStroke) >= 2.2, String(now.closeStroke));
 check('close sits above metadata', now.closeAboveMeta === true);
 check('album name removed', now.albumGone === true);
-check('player source is an icon', now.sourceIcon === true);
+check('player source is a real logo', now.sourceIcon === true && /img\/(yandex|soundcloud|youtube)\.svg/.test(now.sourceFile || ''), String(now.sourceFile));
 check('player artist links exist', now.artistLinks >= 1, String(now.artistLinks));
 check('player transport centred', now.transportCentred <= 2, `${now.transportCentred}px off`);
 check('transport sits under metadata', now.transportGapToMeta >= -2 && now.transportGapToMeta <= 40, `${now.transportGapToMeta}px`);
 check('close is horizontally centred on screen', Math.abs(now.closeCentre - now.screenCentre) <= 2, `${now.closeCentre} vs ${now.screenCentre}`);
+
+// --- no lyrics: the words column is dropped and the block centres itself ---
+const noLyrics = await page.evaluate(() => {
+  const now = document.querySelector('.now');
+  now.classList.add('now--no-lyrics');
+  const left = document.querySelector('.now__left').getBoundingClientRect();
+  const col = getComputedStyle(document.querySelector('.now__lyrics')).display;
+  const res = { display: col, centreX: Math.round(left.left + left.width / 2), winX: Math.round(window.innerWidth / 2) };
+  now.classList.remove('now--no-lyrics');
+  return res;
+});
+check('no lyrics hides the words column', noLyrics.display === 'none', noLyrics.display);
+check('no lyrics centres the block', Math.abs(noLyrics.centreX - noLyrics.winX) <= 2, `${noLyrics.centreX} vs ${noLyrics.winX}`);
+
+// --- the active lyric line is held on the middle of the window ---
+// This track is known to carry words, so the lyric checks are not at the mercy
+// of whatever the search happened to return first.
+const hasWords = await page.evaluate(() => Boolean(document.querySelector('.lyric-line')));
+if (!hasWords) {
+  await page.evaluate(() => document.querySelector('[data-action="close-now"]')?.click());
+  await page.waitForTimeout(2500);
+  await page.locator('[data-search-input]').first().fill('fire and rain james taylor');
+  await page.locator('[data-search-input]').first().press('Enter');
+  await page.waitForTimeout(6000);
+  await page.locator('[data-search-results] .row').first().click();
+  await page.waitForTimeout(6000);
+  await page.evaluate(() => {
+    const box = document.querySelector('.player').getBoundingClientRect();
+    document.querySelector('.player__open')?.click();
+    return box;
+  });
+  await page.waitForTimeout(4000);
+}
+await page.evaluate(() => { const el = window.__audioEl; if (el) el.currentTime = 55; });
+await page.waitForTimeout(2500);
+const lineCentre = await page.evaluate(() => {
+  const line = document.querySelector('.lyric-line.is-active');
+  if (!line) return null;
+  const r = line.getBoundingClientRect();
+  return Math.round((r.top + r.height / 2) - window.innerHeight / 2);
+});
+check('active line is vertically centred', lineCentre !== null && Math.abs(lineCentre) <= 6, String(lineCentre));
+
+// --- only the active line glows, and it loses its fill when it stops being active ---
+const glow = await page.evaluate(() => {
+  const past = [...document.querySelectorAll('.lyric-line.is-past')].pop();
+  const active = document.querySelector('.lyric-line.is-active');
+  const pastWord = past?.querySelector('.lyric-word');
+  const activeWord = active?.querySelector('.lyric-word');
+  return {
+    pastGlow: pastWord ? getComputedStyle(pastWord, '::after').content : null,
+    activeGlow: activeWord ? getComputedStyle(activeWord, '::after').content : null,
+    pastFill: pastWord ? pastWord.style.getPropertyValue('--p') : null,
+  };
+});
+check('only the active line glows', glow.pastGlow === '""' && glow.activeGlow !== '""', JSON.stringify(glow));
+check('a finished line is left unfilled, not topped up', glow.pastFill === '0%', String(glow.pastFill));
+
+// --- the collapse button must not shift under the press animation ---
+const press = await page.evaluate(() => {
+  const btn = document.querySelector('.stage__close');
+  const before = btn.getBoundingClientRect();
+  btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  btn.classList.add('is-pressed');
+  const cs = getComputedStyle(btn);
+  return { x: Math.round(before.x), w: Math.round(before.width), transform: cs.transform };
+});
+check('collapse button stays put', press.transform === 'none', press.transform);
 
 console.log(log.join('\n'));
 console.log('\nerrors:', JSON.stringify([...new Set(errors)], null, 1));

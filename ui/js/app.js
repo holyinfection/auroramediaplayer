@@ -3,7 +3,7 @@
 import { AudioEngine, BANDS, EQ_PRESETS } from './audio.js';
 import { $, $$, debounce, escapeHtml, fmtDuration, fmtTime } from './dom.js';
 import { EqualizerUI } from './equalizer.js';
-import { hydrateIcons, icon, SOURCE_ICON, SOURCE_LABEL } from './icons.js';
+import { hydrateIcons, icon, sourceMark } from './icons.js';
 import { LyricsView } from './lyrics.js';
 import {
   initApi,
@@ -625,15 +625,13 @@ function renderNow() {
   }
   $('[data-now-title]').textContent = track.title || 'Без названия';
   paintArtists($('[data-now-artists]'), track);
-  // The service is shown as its mark, not as a word.
+  // The service is shown as its real logo, not as a word.
   const source = $('[data-now-source]');
   if (source) {
-    const mark = SOURCE_ICON[track.source];
-    if (mark) {
+    const html = sourceMark(track.source);
+    if (html) {
       source.hidden = false;
-      source.innerHTML = icon(mark);
-      source.title = SOURCE_LABEL[track.source] || track.source;
-      hydrateIcons(source);
+      source.innerHTML = html;
     } else {
       source.hidden = true;
     }
@@ -709,15 +707,14 @@ function renderMini() {
     }
   }
 
-  // The service is a small mark right after the title, not a word.
+  // The service is its real logo right after the title, not a word.
   const chip = $('[data-mini-source]');
   if (chip) {
-    const mark = track ? SOURCE_ICON[track.source] : null;
-    if (track && mark) {
+    const html = track ? sourceMark(track.source) : '';
+    if (track && html) {
       chip.hidden = false;
       chip.className = `player__source player__source--${track.source || ''}`;
-      chip.innerHTML = icon(mark);
-      chip.title = SOURCE_LABEL[track.source] || track.source || '';
+      chip.innerHTML = html;
     } else {
       chip.hidden = true;
       chip.innerHTML = '';
@@ -1050,8 +1047,18 @@ function applyShuffle() {
   });
 }
 
+/**
+ * Whether the words column is shown at all. With no words for the track the
+ * column is removed and the rest of the block centres itself in the window.
+ */
+function setLyricsShown(shown) {
+  const now = $('.now');
+  if (now) now.classList.toggle('now--no-lyrics', !shown);
+}
+
 async function loadLyrics(track) {
   if (!track || settings?.lyricsAuto === false) {
+    setLyricsShown(false);
     lyrics.render(null);
     return;
   }
@@ -1064,9 +1071,11 @@ async function loadLyrics(track) {
     });
     state.lyrics = data;
     // No lyrics found means no lyrics panel: the player shows only art.
-    const hasLyrics = (data.lines && data.lines.length) || data.plain;
+    const hasLyrics = Boolean((data.lines && data.lines.length) || data.plain);
+    setLyricsShown(hasLyrics);
     lyrics.render(hasLyrics ? data : null);
   } catch (err) {
+    setLyricsShown(false);
     lyrics.render(null);
   }
 }
