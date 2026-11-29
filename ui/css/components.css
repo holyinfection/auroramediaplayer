@@ -82,6 +82,18 @@
 .chip--soundcloud { color: var(--src-soundcloud, #e8a273); border-color: color-mix(in srgb, var(--src-soundcloud, #e8a273) 40%, transparent); }
 .chip--youtube { color: var(--src-youtube, #dd8b83); border-color: color-mix(in srgb, var(--src-youtube, #dd8b83) 40%, transparent); }
 
+/* The service mark inside a track row: the real logo, small and quiet, in the
+   colour that belongs to the source. */
+.row__source {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  opacity: 0.75;
+}
+.row__source img,
+.row__source svg { width: 100%; height: 100%; object-fit: contain; }
+
 /* --------------------------------------------------------- segmented */
 .segs {
   display: inline-flex;

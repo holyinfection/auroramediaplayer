@@ -489,6 +489,36 @@ body.is-now .body { grid-template-columns: 1fr; }
   gap: var(--s-20) var(--s-16);
 }
 
+/* ------------------------------------------- full lists on the artist page */
+/* The full discography and the full album list reuse the rail containers, but
+   they are no longer rails: the parent scroller has to stop being a horizontal
+   strip, or the list is laid out at zero height inside it and disappears. */
+body[data-artist-mode] .rail[hidden] { display: none; }
+
+body[data-artist-mode="tracks"] .rail[data-rail="popular"] .rail__viewport,
+body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__viewport {
+  overflow: visible;
+  cursor: auto;
+  padding: 0;
+  margin: 0;
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+/* The list takes the full width of that viewport instead of scrolling sideways. */
+body[data-artist-mode="tracks"] .rail__track[data-artist-tracks],
+body[data-artist-mode="albums"] .rail__track[data-artist-albums] {
+  display: block;
+  width: 100%;
+}
+
+/* Arrows belong to rails only, never to the full lists. */
+body[data-artist-mode] .rail__arrow { display: none; }
+
+/* While a full list is open its own heading is the only one needed. */
+body[data-artist-mode="tracks"] .rail[data-rail="popular"] .rail__more,
+body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display: none; }
+
 /* Tabs under the hero. */
 .tabs {
   display: flex;

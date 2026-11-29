@@ -70,6 +70,13 @@ export const SOURCE_ICON = {
   youtube: 'img/youtube.svg',
 };
 
+/** Short names, used as tooltips and screen-reader labels for the marks. */
+export const SOURCE_NAME = {
+  yandex: 'Яндекс Музыка',
+  soundcloud: 'SoundCloud',
+  youtube: 'YouTube Music',
+};
+
 /**
  * A real brand logo as an <img>. The files are already white, so they need no
  * filtering: colour comes from the surrounding text only when we ask for it.

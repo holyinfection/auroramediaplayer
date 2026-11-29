@@ -80,12 +80,19 @@ const listAfter = await page.evaluate(() => ({
   view: document.body.dataset.view,
   mode: document.body.dataset.artistMode,
   rows: document.querySelectorAll('[data-artist-tracks] .row').length,
-  railsHidden: [...document.querySelectorAll('.rail')].every((r) => r.hidden),
+  // The full list lives inside the popular rail, so that rail must stay shown;
+  // the other two go away. Nothing else may remain on screen.
+  railsHidden: (() => {
+    const shown = [...document.querySelectorAll('.rail[data-rail]')]
+      .filter((r) => !r.hidden)
+      .map((r) => r.dataset.rail);
+    return shown.length === 1 && shown[0] === 'popular';
+  })(),
 }));
 check('list view writes hash', listHash.endsWith('/tracks'), listHash);
 check('reload keeps list view', listAfter.mode === 'tracks', String(listAfter.mode));
 check('reload re-renders full list', listAfter.rows === listRows && listRows > 20, `${listAfter.rows} vs ${listRows}`);
-check('rails stay hidden in list view', listAfter.railsHidden === true);
+check('only the list rail stays in list view', listAfter.railsHidden === true);
 
 // --- 4. back/forward walks the recorded screens -----------------------------
 await page.goBack({ waitUntil: 'networkidle' }); // back to artist rails

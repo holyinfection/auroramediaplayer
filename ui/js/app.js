@@ -3,7 +3,7 @@
 import { AudioEngine, BANDS, EQ_PRESETS } from './audio.js';
 import { $, $$, debounce, escapeHtml, fmtDuration, fmtTime } from './dom.js';
 import { EqualizerUI } from './equalizer.js';
-import { hydrateIcons, icon, sourceMark } from './icons.js';
+import { hydrateIcons, icon, sourceMark, SOURCE_NAME } from './icons.js';
 import { LyricsView } from './lyrics.js';
 import {
   initApi,
@@ -1050,8 +1050,7 @@ function applyShuffle() {
 /**
  * Whether the words column is shown at all. With no words for the track the
  * column is removed and the rest of the block centres itself in the window.
- */
-function setLyricsShown(shown) {
+ */function setLyricsShown(shown) {
   const now = $('.now');
   if (now) now.classList.toggle('now--no-lyrics', !shown);
 }
@@ -1524,9 +1523,12 @@ function openArtistAll(kind, { push = true } = {}) {
 
   if (kind === 'tracks') {
     // Full discography: a plain list, most popular first.
-    if (popularRail) popularRail.hidden = true;
+    // The list is the container *inside* the popular rail, so that rail must
+    // stay visible — only the other two go away.
+    if (popularRail) popularRail.hidden = false;
     if (recentRail) recentRail.hidden = true;
     if (albumsRail) albumsRail.hidden = true;
+    setRailTitle(popularRail, 'Все треки');
     tracksHost.className = 'results results--list';
     tracksHost.innerHTML = '<div class="hint">Загружаю…</div>';
     api
@@ -1550,16 +1552,26 @@ function openArtistAll(kind, { push = true } = {}) {
     return;
   }
 
-  // Albums: everything, as a grid of the same cards.
+  // Albums: everything, as a grid of the same cards. Same rule as above: the
+  // grid lives inside the albums rail, so that rail stays shown.
   if (popularRail) popularRail.hidden = true;
   if (recentRail) recentRail.hidden = true;
-  if (albumsRail) albumsRail.hidden = true;
+  if (albumsRail) albumsRail.hidden = false;
+  setRailTitle(albumsRail, 'Все альбомы');
   if (albumsHost) {
     albumsHost.className = 'card-grid';
     albumsHost.innerHTML = '';
     paintCardRailInline(albumsHost, all.albums || [], 'Альбомов нет');
   }
   document.body.dataset.artistMode = 'albums';
+}
+
+/** Heading text of one rail, remembered so it can be restored afterwards. */
+function setRailTitle(rail, text) {
+  const title = rail?.querySelector('.rail__title');
+  if (!title) return;
+  if (title.dataset.original === undefined) title.dataset.original = title.textContent;
+  title.textContent = text || title.dataset.original;
 }
 
 /** Same card markup as the rail, laid out by the grid instead of a scroller. */
@@ -1603,6 +1615,7 @@ function resetArtistLayout() {
   if (albumsHost) albumsHost.className = 'rail__track';
   $$('.rail[data-rail]').forEach((rail) => {
     rail.hidden = false;
+    setRailTitle(rail, null);
   });
 }
 
@@ -1627,7 +1640,7 @@ function buildRow(track, index, tracks) {
         <span class="row__title">${escapeHtml(track.title || '')}</span>
         <span class="row__artist">${escapeHtml(track.artist || '')}</span>
       </div>
-      <span class="chip chip--source chip--${track.source}">${escapeHtml(track.source === 'yandex' ? 'Яндекс' : track.source === 'soundcloud' ? 'SoundCloud' : 'YouTube')}</span>
+      <span class="row__source" title="${escapeHtml(SOURCE_NAME[track.source] || '')}">${sourceMark(track.source)}</span>
       <span class="mono row__time">${track.duration ? fmtTime(track.duration) : '—'}</span>
       <span class="row__add" data-action="add-to-playlist" role="button" aria-label="В плейлист">${icon('plus')}</span>
     `;
