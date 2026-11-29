@@ -26,47 +26,60 @@ await page.hover('[data-action="toggle-mute"]');
 await page.waitForTimeout(400);
 const shown = await page.evaluate(() => {
   const pop = document.querySelector('[data-volume-pop]');
-  const label = document.querySelector('[data-volume-value]');
-  const slider = document.querySelector('.volume__slider');
+  const sliderHost = document.querySelector('.volume__slider');
   const rail = document.querySelector('.volume__rail');
   const popRect = pop.getBoundingClientRect();
   const railRect = rail.getBoundingClientRect();
+  const cs = getComputedStyle(pop);
   return {
     hidden: pop.hidden,
-    label: label.textContent,
     // Vertical means the drawn track is taller than it is wide.
     vertical: railRect.height > railRect.width * 3,
     popW: Math.round(popRect.width),
     popH: Math.round(popRect.height),
+    bg: cs.backgroundColor,
+    border: cs.borderTopWidth,
+    hasLabel: Boolean(document.querySelector('[data-volume-value]')),
+    popText: pop.textContent.replace(sliderHost?.textContent || '', '').trim(),
   };
 });
 check('hover reveals the slider', shown.hidden === false);
-check('value shown as half of the scale', shown.label === String(Number(slider.value) / 2), `${shown.label} from ${slider.value}`);
 check('slider is vertical', shown.vertical === true, JSON.stringify({ w: shown.popW, h: shown.popH }));
 check('popover is compact', shown.popW < 80 && shown.popH < 220, `${shown.popW}x${shown.popH}`);
+check('popover has no plate', shown.bg === 'rgba(0, 0, 0, 0)' && shown.border === '0px', JSON.stringify({ bg: shown.bg, border: shown.border }));
+check('no numeric readout', shown.hasLabel === false && shown.popText === '', JSON.stringify({ hasLabel: shown.hasLabel, text: shown.popText }));
 
-// Wheel over the popover changes the value.
+// Wheel over the popover changes the value, one point of loudness per notch.
 await page.hover('[data-volume-pop]');
 await page.waitForTimeout(200);
 const before = await page.evaluate(() => Number(document.querySelector('[data-volume]').value));
 await page.mouse.wheel(0, -120);
 await page.waitForTimeout(600);
-const afterUp = await page.evaluate(() => ({ value: Number(document.querySelector('[data-volume]').value), label: document.querySelector('[data-volume-value]').textContent }));
-check('wheel raises the volume', afterUp.value > before, `${before} -> ${afterUp.value}`);
+const afterUp = await page.evaluate(() => Number(document.querySelector('[data-volume]').value));
+check('wheel raises the volume', afterUp > before, `${before} -> ${afterUp}`);
+check('wheel steps by one point', afterUp - before === 2, `${afterUp - before} units`);
 await page.mouse.wheel(0, 240);
 await page.waitForTimeout(600);
 const afterDown = await page.evaluate(() => Number(document.querySelector('[data-volume]').value));
-check('wheel lowers the volume', afterDown < afterUp.value, `${afterUp.value} -> ${afterDown}`);
-check('label follows the slider', afterUp.label === String(afterUp.value / 2), afterUp.label);
+check('wheel lowers the volume', afterDown < afterUp, `${afterUp} -> ${afterDown}`);
 
-// Half steps: an odd slider value must show one decimal.
-const halfStep = await page.evaluate(() => {
+// The slider's own granularity is one point of loudness: no half steps.
+const granularity = await page.evaluate(() => {
   const input = document.querySelector('[data-volume]');
-  input.value = '161';
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  return document.querySelector('[data-volume-value]').textContent;
+  return { step: input.step, min: input.min, max: input.max };
 });
-check('half step shows one decimal', halfStep === '80.5', halfStep);
+check('slider step is one point (2 of 200)', granularity.step === '2', JSON.stringify(granularity));
+
+// The fill must track the value, since there is no number to read.
+const fillRatio = await page.evaluate(() => {
+  const input = document.querySelector('[data-volume]');
+  input.value = '100';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const rail = document.querySelector('.volume__rail').getBoundingClientRect();
+  const fill = document.querySelector('.volume__fill').getBoundingClientRect();
+  return +(fill.height / rail.height).toFixed(2);
+});
+check('fill shows half at 100 of 200', Math.abs(fillRatio - 0.5) < 0.03, String(fillRatio));
 
 // Leaving the volume area hides it again.
 await page.mouse.move(10, 10);

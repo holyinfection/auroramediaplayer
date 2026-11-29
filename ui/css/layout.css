@@ -327,23 +327,36 @@
 /* Volume: just the speaker at rest. Hovering shows a vertical slider with the
    number underneath; the slider is hidden otherwise, as in most players. */
 .volume { position: relative; display: flex; align-items: center; }
+/* No plate behind the slider: it is a bare control on the bar. The element
+   itself is still a box, which is what keeps the pointer inside while the
+   cursor travels from the speaker up to the track. */
 .volume__pop {
   position: absolute;
-  bottom: calc(100% + 10px);
+  bottom: 100%;
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--s-8);
-  padding: var(--s-12) var(--s-10);
+  /* Padding is the hover area, not decoration: the bottom part bridges the
+     gap to the button, so pointerleave never fires mid-travel. */
+  padding: var(--s-6) var(--s-12) 18px;
   border-radius: var(--r-12, 12px);
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface-1) 94%, transparent);
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  border: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* Keeps the pointer inside the hover area while it travels up to the track. */
+.volume__pop::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 14px;
 }
 .volume__pop[hidden] { display: none; }
 
@@ -408,12 +421,6 @@
   direction: rtl;
   appearance: slider-vertical;
   -webkit-appearance: slider-vertical;
-}
-.volume__value {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
 }
 
 /* results grid */

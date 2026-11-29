@@ -2217,14 +2217,25 @@ function bindUi() {
   const volumeBox = $('.volume');
   const volumePop = $('[data-volume-pop]');
   if (volumeBox && volumePop) {
+    // A short grace period rather than hiding at once: the pointer briefly
+    // leaves the box while moving from the button to the panel, and an
+    // immediate hide makes the slider impossible to reach.
+    let hideTimer = 0;
     const show = () => {
+      clearTimeout(hideTimer);
       volumePop.hidden = false;
     };
     const hide = () => {
-      volumePop.hidden = true;
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        volumePop.hidden = true;
+      }, 220);
     };
     volumeBox.addEventListener('pointerenter', show);
     volumeBox.addEventListener('pointerleave', hide);
+    // The panel is inside the box, so entering it must cancel a pending hide.
+    volumePop.addEventListener('pointerenter', show);
+    volumePop.addEventListener('pointerleave', hide);
     // The slider is a control: clicks inside it must not reach the bar.
     volumePop.addEventListener('click', (event) => event.stopPropagation());
     volumePop.addEventListener('wheel', (event) => {
@@ -2232,7 +2243,8 @@ function bindUi() {
       event.stopPropagation();
       const input = $('[data-volume]');
       if (!input) return;
-      const step = event.deltaY > 0 ? -2 : 2;   // one whole unit of 0..100
+      // Steps of 2 on the 0..200 scale, which is one whole point of loudness.
+      const step = event.deltaY > 0 ? -2 : 2;
       const next = clampVolume(Number(input.value) + step);
       input.value = String(next);
       const value = next / 200;
@@ -2554,16 +2566,10 @@ function paintEqPresets(name) {
   $$('[data-preset]').forEach((node) => node.classList.toggle('is-active', node.dataset.preset === name));
 }
 
-/** Volume steps: 0..200, so one step is half a percent of loudness. */
+/** Volume steps: 0..200, so two slider units are one percent of loudness. */
 function clampVolume(raw) {
   const value = Math.round(Number(raw) || 0);
   return Math.min(200, Math.max(0, value));
-}
-
-function volumeLabel(raw) {
-  // 200 on the slider is 100 on the label, and halves show as 12.5.
-  const value = clampVolume(raw) / 2;
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
 function paintVolume() {
@@ -2574,10 +2580,8 @@ function paintVolume() {
     iconNode.innerHTML = icon(muted ? 'mute' : 'volume');
   }
   const slider = $('[data-volume]');
-  const label = $('[data-volume-value]');
-  if (label && slider) label.textContent = volumeLabel(slider.value);
-
-  // The drawn slider follows the same value: 200 is full height.
+  // The drawn slider follows the same value: 200 is full height. There is no
+  // number next to it any more, so nothing else needs updating here.
   if (slider) {
     const percent = (clampVolume(slider.value) / 200) * 100;
     const host = $('.volume__pop');
