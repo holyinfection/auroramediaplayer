@@ -1,6 +1,6 @@
 {
   "name": "aurora",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "private": true,
   "description": "Р›РѕРєР°Р»СЊРЅС‹Р№ РјСѓР·С‹РєР°Р»СЊРЅС‹Р№ РїР»РµРµСЂ: РЇРЅРґРµРєСЃ РњСѓР·С‹РєР°, SoundCloud Рё YouTube Music РІ РѕРґРЅРѕРј РѕРєРЅРµ",
   "main": "electron/main.js",
@@ -12,7 +12,7 @@
     "release": "electron-builder --win nsis --publish always",
     "fetch-runtime": "node scripts/fetch-runtime.mjs",
     "pack": "electron-builder --win --dir",
-    "test": "node tests/test-player.mjs && node tests/test-volume-lyrics.mjs && node tests/test-routing.mjs && node tests/test-history-buttons.mjs && node tests/test-v180-audit.mjs && node tests/test-update-veil.mjs && node tests/test-update-done.mjs"
+    "test": "node tests/test-player.mjs && node tests/test-volume-lyrics.mjs && node tests/test-routing.mjs && node tests/test-history-buttons.mjs && node tests/test-v180-audit.mjs && node tests/test-update-veil.mjs && node tests/test-update-done.mjs && node tests/test-wave-empty.mjs"
   },
   "devDependencies": {
     "electron": "^38.8.6",

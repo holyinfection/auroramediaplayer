@@ -576,12 +576,37 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
 /* ------------------------------------------------------------- the wave */
 /* Four station cards. Each one is a door: a tinted panel with its own glow,
    a title, and one line saying what it will do to your evening. */
+/* Four station cards, always on one line. auto-fit used to decide the column
+   count from the content width, which gave three columns in the normal window
+   and dropped the fourth card onto a line of its own — a row of three and an
+   orphan reads as a mistake, not a layout. */
 .waves {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(238px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--s-12);
   margin-bottom: var(--s-24);
 }
+
+/* Two by two when the window is too narrow for four readable cards. */
+@media (max-width: 1180px) {
+  .waves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* What the stations are, in one breath, while nothing is playing yet. Two short
+   sentences on a wide measure read as a caption; the same text in a narrow
+   column reads as an afterthought. */
+.waves__lead {
+  max-width: 78ch;
+  margin: 0;
+  font-size: var(--t-13);
+  line-height: 1.7;
+  color: var(--ink-3);
+}
+.waves__lead[hidden] { display: none; }
+
+/* Once a station is running the page belongs to the queue. */
+.wave-result:not([hidden]) ~ .waves__lead,
+.view:has(.wave-result:not([hidden])) .waves__lead { display: none; }
 
 .wave-card {
   position: relative;
