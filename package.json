@@ -1,18 +1,20 @@
 {
   "name": "aurora",
-  "version": "1.8.2",
+  "version": "2.0.0",
   "private": true,
-  "description": "Р›РѕРєР°Р»СЊРЅС‹Р№ РјСѓР·С‹РєР°Р»СЊРЅС‹Р№ РїР»РµРµСЂ: РЇРЅРґРµРєСЃ РњСѓР·С‹РєР°, SoundCloud Рё YouTube Music РІ РѕРґРЅРѕРј РѕРєРЅРµ",
+  "description": "Aurora 2.0 — музыкальный плеер: Яндекс Музыка, SoundCloud и YouTube Music",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "ui": "node scripts/serve-ui.mjs",
-    "icon": "python scripts/make-icon.py",
-    "dist": "electron-builder --win nsis",
-    "release": "electron-builder --win nsis --publish always",
+    "ui": "node service/app.py --port 8777",
+    "dist": "electron-builder --win --dir && node installer/build-installer.mjs",
+    "release": "electron-builder --win --dir && node installer/build-installer.mjs",
     "fetch-runtime": "node scripts/fetch-runtime.mjs",
     "pack": "electron-builder --win --dir",
-    "test": "node tests/test-player.mjs && node tests/test-volume-lyrics.mjs && node tests/test-routing.mjs && node tests/test-history-buttons.mjs && node tests/test-v180-audit.mjs && node tests/test-update-veil.mjs && node tests/test-update-done.mjs && node tests/test-wave-empty.mjs"
+    "verify": "node scripts/verify-2.0.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "^38.8.6",
@@ -33,133 +35,34 @@
       "build/icon.png",
       "vendor/**/*",
       "!service/_legacy/**",
+      "!vendor/wv2/**",
       "!**/__pycache__/**",
-      "!**/*.pyc"
+      "!**/*.pyc",
+      "!vendor/python-packages/bin/**",
+      "ui/img/icon.*"
     ],
     "asarUnpack": [
       "service/**/*",
-      "ui/**/*"
+      "ui/**/*",
+      "vendor/python-packages/**/*"
     ],
-    "extraResources": [
-      {
-        "from": "runtime/python",
-        "to": "python",
-        "filter": [
-          "python.exe",
-          "pythonw.exe",
-          "python3.dll",
-          "python312.dll",
-          "vcruntime140.dll",
-          "vcruntime140_1.dll",
-          "DLLs/**/*",
-          "Lib/**/*",
-          "!Lib/site-packages/pip/**/*",
-          "!Lib/site-packages/setuptools/**/*",
-          "!Lib/site-packages/numpy/**/*",
-          "!Lib/site-packages/numpy.libs/**/*",
-          "!Lib/site-packages/numpy-*.dist-info/**/*",
-          "!Lib/site-packages/pandas/**/*",
-          "!Lib/site-packages/pandas.libs/**/*",
-          "!Lib/site-packages/pandas-*.dist-info/**/*",
-          "!Lib/site-packages/PIL/**/*",
-          "!Lib/site-packages/pillow-*.dist-info/**/*",
-          "!Lib/site-packages/lxml/**/*",
-          "!Lib/site-packages/lxml-*.dist-info/**/*",
-          "!Lib/site-packages/docx/**/*",
-          "!Lib/site-packages/python_docx-*.dist-info/**/*",
-          "!Lib/site-packages/pptx/**/*",
-          "!Lib/site-packages/python_pptx-*.dist-info/**/*",
-          "!Lib/site-packages/openpyxl/**/*",
-          "!Lib/site-packages/openpyxl-*.dist-info/**/*",
-          "!Lib/site-packages/xlsxwriter*/**/*",
-          "!Lib/site-packages/et_xmlfile*/**/*",
-          "!Lib/site-packages/fastapi*/**/*",
-          "!Lib/site-packages/uvicorn*/**/*",
-          "!Lib/site-packages/starlette*/**/*",
-          "!Lib/site-packages/pydantic/**/*",
-          "!Lib/site-packages/pydantic_*.dist-info/**/*",
-          "!Lib/site-packages/typing_inspection*/**/*",
-          "!Lib/site-packages/annotated_*/**/*",
-          "!Lib/site-packages/httpx*/**/*",
-          "!Lib/site-packages/httpcore*/**/*",
-          "!Lib/site-packages/h11*/**/*",
-          "!Lib/site-packages/anyio*/**/*",
-          "!Lib/site-packages/click*/**/*",
-          "!Lib/site-packages/dateutil/**/*",
-          "!Lib/site-packages/python_dateutil-*.dist-info/**/*",
-          "!Lib/site-packages/tzdata*/**/*",
-          "!Lib/site-packages/opentelemetry*/**/*",
-          "!Lib/site-packages/dotenv/**/*",
-          "!Lib/site-packages/python_dotenv-*.dist-info/**/*",
-          "!Lib/site-packages/yandex_music/**/*",
-          "!Lib/site-packages/yandex_music-*.dist-info/**/*",
-          "!Lib/ensurepip/**/*",
-          "!Lib/idlelib/**/*",
-          "!Lib/tkinter/**/*",
-          "!Lib/turtledemo/**/*",
-          "!Lib/lib2to3/**/*",
-          "!Lib/pydoc_data/**/*",
-          "!Lib/venv/**/*",
-          "!Lib/test/**/*",
-          "!**/__pycache__/**",
-          "!**/*.pyc",
-          "!**/*.pyo"
-        ]
-      },
-      {
-        "from": "runtime/ffmpeg",
-        "to": "ffmpeg",
-        "filter": [
-          "ffmpeg.exe"
-        ]
-      }
-    ],
+    "extraResources": [],
     "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
+      "target": "dir",
       "icon": "build/icon.ico",
       "artifactName": "Aurora-${version}-setup.${ext}",
-      "requestedExecutionLevel": "asInvoker"
+      "requestedExecutionLevel": "asInvoker",
+      "electronLanguages": [
+        "ru",
+        "en-US"
+      ],
+      "signAndEditExecutable": false
     },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": true,
-      "allowElevation": true,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "menuCategory": false,
-      "shortcutName": "Aurora",
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "uninstallDisplayName": "Aurora",
-      "deleteAppDataOnUninstall": false,
-      "runAfterFinish": true,
-      "installerHeaderIcon": "build/icon.ico",
-      "language": "1049",
-      "installerHeader": "build/installerHeader.bmp",
-      "installerSidebar": "build/installerSidebar.bmp",
-      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
-      "uninstallDisplayName": "Aurora",
-      "license": "build/license.txt",
-      "include": "build/installer.nsh"
-    },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "holyinfection",
-        "repo": "auroramediaplayer",
-        "releaseType": "release"
-      }
-    ]
-  },
-  "dependencies": {
-    "electron-updater": "^6.8.11"
+    "publish": {
+      "provider": "github",
+      "owner": "holyinfection",
+      "repo": "auroramediaplayer",
+      "releaseType": "release"
+    }
   }
 }

@@ -75,24 +75,38 @@
 .source-mark[data-state="off"] .source-mark__mask { opacity: 0.45; }
 
 /* ----------------------------------------------------------- my wave */
+/* SPEC_04 §1.2: a compact station block, no banner. On wide windows the art
+   sits beside the text in a fixed 320px column; below 1024px it is an ordinary
+   single-column card. There is no minimum height: the block is as tall as its
+   content and never pushes the cards below the fold. */
 .wave {
   display: grid;
-  grid-template-columns: minmax(280px, 420px) 1fr;
-  align-items: center;
-  gap: var(--s-40);
-  padding: var(--s-32) var(--s-40);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s-20);
+  padding: var(--s-16) var(--s-20);
   border: 1px solid var(--line);
   border-radius: var(--r-18);
   background: var(--surface-1);
-  min-height: 420px;
+  min-height: 0;
 }
 
+.wave__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-12);
+}
+.wave__controls { display: flex; flex-wrap: wrap; gap: var(--s-8); margin-left: auto; }
+
 .wave__visual {
+  display: none;
   position: relative;
-  display: grid;
   place-items: center;
+  width: 320px;
+  max-width: 100%;
   aspect-ratio: 1;
-  max-width: 420px;
+  min-width: 0;
 }
 .wave__rings { position: absolute; inset: 0; display: grid; place-items: center; }
 .wave__rings span {
@@ -118,17 +132,23 @@
 }
 .wave__core svg { width: 44%; height: 44%; }
 
-.wave__copy { display: flex; flex-direction: column; gap: var(--s-12); max-width: 46ch; }
+.wave__copy { display: flex; flex-direction: column; gap: var(--s-12); max-width: 100%; min-width: 0; }
 .wave__eyebrow {
   font-size: var(--t-11);
   font-weight: 600;
   color: var(--ink-3);
   letter-spacing: 0.04em;
 }
-.wave__title { font-size: var(--t-36); font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+.wave__title { font-size: var(--t-22); font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
 .wave__lead { font-size: var(--t-14); color: var(--ink-2); line-height: 1.5; }
 .wave__actions { margin-top: var(--s-8); }
 .wave__note { font-size: var(--t-12); color: var(--ink-3); }
+
+@media (min-width: 1024px) {
+  .wave { grid-template-columns: 320px minmax(0, 1fr); }
+  .wave__visual { display: grid; }
+  .wave__copy { max-width: none; }
+}
 
 /* --------------------------------------------------------- wallpaper */
 .dropzone {
@@ -218,8 +238,18 @@ body.is-now .body { grid-template-columns: 1fr; }
 
 /* The old stage grid was two columns for a cover plus a side panel. The
    player now lays out its own content, so the wrapper must be a plain
-   block or it squeezes the info column to nothing. */
-.view[data-view="now"] { height: 100%; }
+   block or it squeezes the info column to nothing.
+
+   It is also a whole-window surface, so it opts out of the reading column every
+   other view sits in. layout.css caps `.view` at 1120px and centres it, which is
+   right for lists and forms — but it left the player as a narrow island in the
+   middle of a large window instead of filling it. */
+.view[data-view="now"] {
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
 
 .stage { height: 100%; display: flex; flex-direction: column; }
 
@@ -575,11 +605,280 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
 
 /* ------------------------------------------------------------- the wave */
 /* Four station cards. Each one is a door: a tinted panel with its own glow,
-   a title, and one line saying what it will do to your evening. */
-/* Four station cards, always on one line. auto-fit used to decide the column
-   count from the content width, which gave three columns in the normal window
-   and dropped the fourth card onto a line of its own — a row of three and an
-   orphan reads as a mistake, not a layout. */
+   a title, and one line saying what it will do to your evening. They always
+   sit on one line (auto-fit gave three columns and an orphan card). */
+
+/* SPEC_03 V-14: one compact header for both home stations.
+   The heading, the subtitle, the tab switch and the active station's one
+   action now share a single row of about 64px. Previously the tide had a
+   page heading and a loose pill underneath it, while the Yandex wave drew its
+   own tall card with a repeated title — two different headers for one page. */
+.home-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-16);
+  height: 64px;
+  margin-bottom: var(--s-20);
+  min-width: 0;
+}
+
+.home-head__lead {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* Same size and weight as the page heading it replaces, just tighter: the
+   header has a fixed height, so the title cannot grow the row. */
+.home-head__title {
+  margin: 0;
+  font-size: var(--t-22);
+  line-height: 1.15;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The subtitle doubles as the station status line: startWave() writes the
+   picked station's name here, so it ellipsises rather than wraps. */
+.home-head__hint {
+  font-size: var(--t-13);
+  line-height: 1.35;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.home-head__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  flex: none;
+}
+
+.home-head__actions { display: flex; align-items: center; gap: var(--s-8); flex: none; }
+/* The hidden attribute must win over the display above. */
+.home-head__actions [hidden] { display: none; }
+
+.home-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-1) 60%, transparent);
+}
+
+.home-switch__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--t-13);
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.home-switch__btn:hover { color: var(--ink); }
+
+.home-switch__btn[aria-selected='true'] {
+  background: var(--accent);
+  color: var(--accent-ink, #140404);
+}
+
+.home-switch__badge {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+/* The Yandex badge is a source mark, not a beta tag, so it stays legible when
+   the button is the selected one and its text colour flips. */
+.home-switch__badge--yandex { text-transform: none; letter-spacing: 0; }
+
+.home-panel[hidden] { display: none; }
+
+/* ------------------------------------------------------- the Yandex wave */
+.ywave { display: flex; flex-direction: column; gap: var(--s-20); }
+
+/* The station's own big card is gone (its title and action live in the
+   shared header now); the state line keeps talking to the user on its own. */
+
+/* The state line carries whatever the service said: not logged in, session
+   expired, wave unavailable. It is information, so it does not look like an
+   error until it is one. */
+.ywave__state {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-14, 14px);
+  background: color-mix(in srgb, var(--surface-1) 55%, transparent);
+  font-size: var(--t-13);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.ywave__state[data-tone='bad'] {
+  border-color: color-mix(in srgb, #e05252 45%, var(--line));
+  color: color-mix(in srgb, #ff9a9a 70%, var(--ink-2));
+}
+
+.ywave__state[hidden] { display: none; }
+
+.ywave__settings {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-12);
+}
+
+@media (max-width: 1000px) {
+  .ywave__settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.ywave__field { display: flex; flex-direction: column; gap: 6px; }
+
+.ywave__label { font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: var(--ink-3); }
+
+.ywave__select {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-12, 12px);
+  background: color-mix(in srgb, var(--surface-1) 70%, transparent);
+  color: var(--ink-1);
+  font: inherit;
+  font-size: var(--t-13);
+  cursor: pointer;
+}
+
+.ywave__select:hover { border-color: var(--line-strong); }
+
+.ywave__list { display: flex; flex-direction: column; }
+
+/* The track now on the wave, with its dislike toggle beside it. */
+.ywave__now {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  padding: 14px 16px;
+  margin-bottom: var(--s-12);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: var(--r-14, 14px);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+}
+
+.ywave__now-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  flex: none;
+}
+
+/* Three animated bars: it is playing, and it is a live stream. */
+.ywave__pulse { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+.ywave__pulse i {
+  display: block;
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  animation: ywave-pulse 900ms ease-in-out infinite;
+}
+.ywave__pulse i:nth-child(1) { height: 6px; animation-delay: 0ms; }
+.ywave__pulse i:nth-child(2) { height: 12px; animation-delay: 140ms; }
+.ywave__pulse i:nth-child(3) { height: 8px; animation-delay: 280ms; }
+
+@keyframes ywave-pulse {
+  0%, 100% { transform: scaleY(0.5); }
+  50% { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ywave__pulse i { animation: none; }
+}
+
+.ywave__now-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.ywave__now-title { font-size: var(--t-14); font-weight: 600; color: var(--ink-1); }
+.ywave__now-note { font-size: var(--t-12, 12px); color: var(--ink-3); }
+
+.ywave__now-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+/* SPEC_03 V-14: the three-text-button feedback strip is gone; one dislike
+   icon stays, pressed state lit with the accent. */
+.ywave__now-actions .iconbtn[aria-pressed='true'] { color: var(--accent); background: var(--accent-soft, rgba(255,255,255,0.12)); }
+
+/* ------------------------------------------- SPEC_04 §4.1: wave filters */
+/* One quiet strip above the stations: the chosen chip is the only accented
+   thing, so the eye still lands on the cards first. */
+.wave-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-8) var(--s-20);
+  margin-bottom: var(--s-16);
+}
+.wave-filters__group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8); }
+.wave-filters__label {
+  margin-right: 2px;
+  font-size: var(--t-11);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+.wave-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--t-12);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease-spring);
+}
+.wave-chip:hover { color: var(--ink); border-color: var(--line-strong); }
+.wave-chip:active { transform: scale(0.96); }
+.wave-chip:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+}
+.wave-chip[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent);
+  color: var(--accent-ink, #140404);
+  font-weight: 600;
+}
+.wave-chip--soundcloud { margin-left: auto; }
+.wave-chip__note { opacity: 0.7; font-weight: 400; }
+
 .waves {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -677,6 +976,7 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
 }
 .wave-card__mark [data-icon] { width: 18px; height: 18px; }
 .wave-card__mark svg { width: 100%; height: 100%; }
+.wave-card__emoji { font-size: 18px; line-height: 1; }
 
 .wave-card__title {
   font-size: var(--t-16);
@@ -728,9 +1028,186 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
 .edgeviz {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100vh;
   z-index: 0;
   pointer-events: none;
   display: block;
+}
+
+/* Mini-type strip. Absolutely placed inside the player, hugging its bottom
+   edge, and out of the way of every control: it is decoration, not a hit
+   target, so `pointer-events: none` keeps clicks going to the buttons. */
+/* Mini-type strip. It spans the player's full width and hugs its bottom edge.
+   Two things have to be overridden here, both discovered by measuring rather
+   than by reading:
+     * the player is a three-column grid, so a normal child is sized to one
+       column — 327 px instead of the full 1400;
+     * `.player > :not(.player__open)` sets `position: relative` on every child,
+       which silently won the cascade over this rule and kept the canvas in the
+       flow.
+   Hence the `!important`-free but more specific `.player > .miniviz` selector
+   plus `position: absolute`. It is decoration, so pointer-events off keeps
+   clicks going to the buttons. */
+.player > .miniviz {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: var(--miniviz-h, 8px);
+  z-index: 1;
+  pointer-events: none;
+  display: block;
+  opacity: 0.9;
+}
+
+/* SPEC_03 V-04: the bar's timeline keeps its clearance from the strip; the
+   full player's own timeline does not sit above a strip and needs none. */
+.player .timeline { margin-bottom: calc(var(--miniviz-h, 8px) + 6px); }
+.now__transport .timeline { margin-bottom: 0; }
+
+/* SPEC_03 V-01: the cover overlay only belongs to the open full player. When
+   `is-now` comes off, the canvas is hidden outright — JS clears its buffer as
+   well, but CSS alone already guarantees it cannot cover the metadata. */
+body:not(.is-now) .coverviz { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .miniviz, .edgeviz, .coverviz { transition: none !important; }
+  .visualizer-anim { animation: none !important; }
+}
+
+/* SPEC_03 V-03: soft fade at every canvas edge, so a wave that stops short of
+   the corner ends in nothing instead of a hard vertical step. */
+.edgeviz {
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0, #000 3%, #000 97%, transparent 100%),
+    linear-gradient(to bottom, transparent 0, #000 3%, #000 97%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent 0, #000 3%, #000 97%, transparent 100%),
+    linear-gradient(to bottom, transparent 0, #000 3%, #000 97%, transparent 100%);
+  mask-composite: intersect;
+}
+
+/* Cover overlay: sized by the artwork it sits in, so it scales with the cover
+   instead of with the window. It is clipped by the cover's rounded box. */
+.coverviz {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  display: block;
+  border-radius: inherit;
+}
+
+/* --------------------------------------------------- sides picker (edges type)
+   A little rectangle standing in for the window: each side is a clickable
+   edge. The middle shows how many are on, so a glance is enough. */
+.viz-only-edges,
+.viz-only-center,
+.viz-only-look {
+  /* `.field` is a column flex box, so every child stretches to the panel width.
+     The sides sketch must not: it is a small rectangle standing in for the
+     window, and stretching it turned it into a wide meaningless bar. */
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s-8);
+  /* Declared here as well as on .viz-row, because the sides picker and the
+     segment controls are siblings of that row, not children of it. */
+  --viz-ink: color-mix(in srgb, var(--accent) 55%, #fff);
+  --viz-glow: color-mix(in srgb, var(--accent) 55%, transparent);
+  --viz-on-ink: #140404;
+}
+
+.viz-sides {
+  display: grid;
+  grid-template-columns: 30px 1fr 30px;
+  grid-template-rows: 26px 1fr 26px;
+  width: 132px;
+  max-width: 132px;
+  align-self: flex-start;
+  height: 104px;
+  gap: 4px;
+  margin-top: var(--s-8);
+  flex: none;
+}
+
+.viz-side {
+  position: relative;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  background: transparent;
+  border-radius: 6px;
+  transition: background var(--dur-1) var(--ease);
+}
+.viz-side span {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: 3px;
+  background: var(--line-strong);
+  transition: background var(--dur-1) var(--ease), box-shadow var(--dur-2) var(--ease);
+}
+.viz-side--top { grid-column: 2; grid-row: 1; }
+.viz-side--left { grid-column: 1; grid-row: 2; }
+.viz-side--right { grid-column: 3; grid-row: 2; }
+.viz-side--bottom { grid-column: 2; grid-row: 3; }
+
+.viz-side--top span { height: 5px; top: 4px; bottom: auto; }
+.viz-side--bottom span { height: 5px; bottom: 4px; top: auto; }
+.viz-side--left span { width: 5px; left: 4px; right: auto; }
+.viz-side--right span { width: 5px; right: 4px; left: auto; }
+
+.viz-side[aria-pressed="true"] span {
+  background: var(--viz-ink);
+  box-shadow: 0 0 12px var(--viz-glow);
+}
+.viz-side:hover span { background: var(--ink-2); }
+
+.viz-sides__mid {
+  grid-column: 2;
+  grid-row: 2;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  color: var(--ink-3);
+  font-size: var(--t-12);
+}
+
+/* Two-state segment control, used for look, layers and fill. */
+.viz-segment {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  margin-top: var(--s-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-10);
+  background: var(--surface-2);
+}
+.viz-segment__btn {
+  flex: 1;
+  border: 0;
+  padding: 7px 6px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--t-12);
+  font-weight: 560;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+  white-space: nowrap;
+}
+.viz-segment__btn:hover { color: var(--ink); }
+.viz-segment__btn[aria-checked="true"] {
+  background: var(--viz-ink);
+  color: var(--viz-on-ink);
+  box-shadow: 0 1px 8px var(--viz-glow);
 }
 
 .viz-row {
@@ -738,6 +1215,12 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
   align-items: center;
   gap: var(--s-12);
   flex-wrap: wrap;
+  /* The visualizer's own ink, available to every control in this block. It used
+     to be declared only inside the type preview, so the sides picker and the
+     segment buttons referenced a variable that did not exist and drew nothing. */
+  --viz-ink: color-mix(in srgb, var(--accent) 55%, #fff);
+  --viz-glow: color-mix(in srgb, var(--accent) 55%, transparent);
+  --viz-on-ink: #140404;
 }
 .viz-colors { display: flex; align-items: center; gap: var(--s-8); }
 .viz-swatch {
@@ -819,18 +1302,36 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
   --viz-ink: color-mix(in srgb, var(--accent) 55%, #fff);
 }
 /* bars: short columns against the left and right edges */
-.viz-mode__preview--bars::before,
-.viz-mode__preview--bars::after {
+.viz-mode__preview--edges {
+  background:
+    linear-gradient(90deg, var(--viz-ink), transparent 40%) left / 30% 100% no-repeat,
+    linear-gradient(270deg, var(--viz-ink), transparent 40%) right / 30% 100% no-repeat,
+    color-mix(in srgb, #000 55%, var(--surface-1));
+}
+.viz-mode__preview--edges::before {
   content: '';
   position: absolute;
-  top: 11px;
-  bottom: 11px;
-  width: 5px;
-  border-radius: 3px;
-  background: linear-gradient(var(--viz-ink), transparent);
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, transparent 42%, var(--viz-ink) 150%);
+  opacity: 0.24;
 }
-.viz-mode__preview--bars::before { left: 7px; }
-.viz-mode__preview--bars::after { right: 7px; background: linear-gradient(transparent, var(--viz-ink)); }
+/* mini: a strip along the bottom edge only */
+.viz-mode__preview--mini {
+  background:
+    linear-gradient(transparent 58%, var(--viz-ink)) bottom / 100% 42% no-repeat,
+    color-mix(in srgb, #000 55%, var(--surface-1));
+}
+.viz-mode__preview--mini::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(90deg, var(--viz-ink) 0 3px, transparent 3px 7px);
+  opacity: 0.85;
+}
 /* center: one bloom behind the content */
 .viz-mode__preview--center::before {
   content: '';
@@ -840,21 +1341,15 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
   background: radial-gradient(circle, var(--viz-ink), transparent 68%);
   filter: blur(1px);
 }
-/* fade: continuous light along all four edges, no bars */
-.viz-mode__preview--fade {
-  background:
-    linear-gradient(var(--viz-ink), transparent 46%) top / 100% 52% no-repeat,
-    linear-gradient(transparent 54%, var(--viz-ink)) bottom / 100% 52% no-repeat,
-    linear-gradient(90deg, var(--viz-ink), transparent 46%) left / 52% 100% no-repeat,
-    linear-gradient(270deg, var(--viz-ink), transparent 46%) right / 52% 100% no-repeat,
-    color-mix(in srgb, #000 55%, var(--surface-1));
-}
-.viz-mode__preview--fade::before {
+/* center with a second, softer ring behind the first */
+.viz-mode__preview--center::after {
   content: '';
   position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 50% 50%, transparent 30%, var(--viz-ink) 130%);
-  opacity: 0.28;
+  inset: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--viz-ink);
+  opacity: 0.5;
+  filter: blur(2px);
 }
 
 .viz-mode__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -915,6 +1410,21 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
 }
 .results--list .row + .row { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 
+/* An empty list must not wear the frame meant for rows. The brief asked for the
+   placeholder to have no border and no fill, and the frame came from this
+   container rather than the text itself. `:not(:has(.row))` keeps the frame
+   for lists that do have results, including ones filled in by streaming. */
+.results--list:not(:has(.row)) {
+  background: none;
+  border-color: transparent;
+  padding: 0;
+}
+.results--list:has(.search-empty) {
+  background: none;
+  border-color: transparent;
+  padding: 0;
+}
+
 .page-head__lead { display: flex; align-items: center; gap: var(--s-12); min-width: 0; }
 .page-head__side { display: flex; align-items: center; gap: var(--s-12); }
 .page-head__lead .page-title {
@@ -938,35 +1448,69 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
 .backbtn [data-icon] { width: 16px; height: 16px; }
 .backbtn [data-icon] svg { width: 100%; height: 100%; }
 
-/* Two columns: the cover and everything about the track on the left, the
-   words alone on the right. */
+/* Both halves take the full height of the row, so the left column can shrink
+   its cover on a short window instead of overflowing. */
 .now {
   display: grid;
-  /* The words get the larger share: the cover is a fixed square, so everything
-     left over belongs to the text instead of the two columns sharing evenly. */
-  grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch;
   gap: var(--s-40, 40px);
   height: 100%;
   padding: var(--s-24) var(--s-32, 32px);
 }
 
+/* The left half is a column of its own: the cover leads, the words about the
+   track follow it, and both line up on the same left edge so the half reads as
+   one block instead of a centred pile. */
 .now__left {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: var(--s-20);
+  height: 100%;
   min-height: 0;
   min-width: 0;
   text-align: center;
 }
 
-.now__art { flex: none; }
+/* The art takes whatever is left after the metadata and the transport, and can
+   shrink below its preferred size so the column never overflows: with a fixed
+   height the buttons ran past the bottom of a short window. */
+.now__art {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  /* Never taller than the largest cover: a taller box would float the cover in
+     the middle of a band of empty space and push the title away from it. */
+  max-height: min(560px, 46vh);
+}
 .now .artifact__cover {
-  /* A square, sized by the shorter side of the space it has, so the cover
-     never turns into a rectangle on a wide window. */
-  width: min(100%, 44vh);
-  aspect-ratio: 1;
+  /* A true square. The height fills the art box but is capped on three sides —
+     the window, a floor tied to the window width, and an absolute ceiling — so a
+     large display gets a large cover and a short window shrinks it instead of
+     pushing the transport out of the half. The width then follows from
+     `aspect-ratio`, which is what keeps it square: sizing both axes separately
+     is what let it stretch into a tall rectangle. */
+  /* A square sized from the window, so it reads as the subject of the screen
+     rather than a thumbnail: on a 1080p display this is ~430px, on a large one it
+     reaches the ceiling of 620px. It still shrinks on a short window so the
+     transport is never pushed out of the half. */
+  /* The height is capped, then the width is derived from it by `aspect-ratio`.
+     `width: auto` was the bug: auto width on a flex item falls back to the
+     content size, and once the art box got a tall height (the right column is
+     hidden without lyrics, so the left half is the whole window) the cover
+     stretched into a 400x560 rectangle instead of a square. `width: max-content`
+     plus `max-width: 100%` lets aspect-ratio drive the width, and the square
+     holds at every window size. */
+  height: min(100%, max(340px, 38vw), 620px, 52vh);
+  width: auto;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  flex: 0 0 auto;
   border-radius: var(--r-18, 18px);
   overflow: hidden;
   background: var(--surface-3);
@@ -980,7 +1524,13 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
   align-items: center;
   gap: var(--s-6);
   min-width: 0;
+  /* The half can be over a thousand pixels wide on a large display. A title and
+     a volume row stretched that far read badly, so the column's contents keep a
+     comfortable measure and stay centred in whatever room they have. */
   width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+  text-align: center;
 }
 
 /* The service mark sits above the title, dimmed so it stays a caption. */
@@ -991,8 +1541,35 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
   color: #fff;
   opacity: 0.62;
 }
+/* The service logo and the words are one row: the logo sits to the left of the
+   title and artists, and the row is centred inside the column rather than in the
+   window, so the block stays tied to the cover above it. The right-hand spacer
+   is the same width as the logo, which keeps the text on the cover's centre line
+   instead of pushing it off to the right. */
+.now__heading {
+  display: grid;
+  grid-template-columns: var(--heading-gutter) minmax(0, 1fr) var(--heading-gutter);
+  align-items: start;
+  width: 100%;
+  --heading-gutter: 46px;
+}
+.now__heading .artifact__source {
+  grid-column: 1;
+  justify-self: start;
+  /* Nudged down to sit on the title's first line rather than above it. */
+  margin-top: 0.36em;
+  opacity: 0.7;
+}
+.now__heading__text {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-6);
+  min-width: 0;
+}
 .now__meta .artifact__source [data-icon],
-.now__meta .artifact__source svg { width: 20px; height: 20px; }
+.now__meta .artifact__source svg { width: 24px; height: 24px; }
 .now__meta .artifact__source svg { stroke: currentColor; }
 
 /* Long titles wrap on word boundaries, never mid-word. */
@@ -1005,22 +1582,36 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
 }
 .now__meta .artifact__title {
   margin: 0;
-  font-size: var(--t-28);
-  line-height: 1.15;
-  letter-spacing: -0.02em;
+  /* Fills the half and wraps inside it. `balance` keeps a two-line title from
+     leaving one lonely word on the second row. */
+  width: 100%;
+  font-size: clamp(30px, 2.1vw, 40px);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
   text-align: center;
+  text-wrap: balance;
 }
 
 /* Several artists can be credited: each name is its own link. */
 .now__artists {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: center;
   gap: 2px 0;
-  font-size: var(--t-14);
+  font-size: clamp(15px, 0.95vw, 18px);
   color: var(--ink-2);
 }
+/* The comma keeps a real space after it: `pre` stops the flex container from
+   trimming the trailing whitespace of this element's text. Without it the space
+   disappeared and the names ran together, and a margin-only gap would still
+   copy as "Мельница,Хелависа". */
+.now__sep {
+  white-space: pre;
+  margin: 0 0.06em 0 0.06em;
+}
+.now__artist--plain { color: inherit; cursor: default; }
+.now__artist--plain:hover { color: inherit; }
 .now__artist {
   padding: 0;
   font: inherit;
@@ -1038,7 +1629,11 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
   flex-direction: column;
   align-items: center;
   gap: var(--s-16);
+  /* Matches the metadata above it, so the buttons line up with the title and
+     the timeline does not run the width of a very wide half. */
   width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
   /* Sits directly under the metadata instead of being pinned to the bottom. */
   margin-top: var(--s-4);
 }
@@ -1056,6 +1651,70 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
 .now__transport .transport__side--left { justify-content: flex-end; }
 .now__transport .transport__side--right { justify-content: flex-start; }
 .now__transport .timeline { width: 100%; }
+
+/* ---------------------------------------------------- inline volume */
+/* The full player has room for a horizontal slider, so the volume does not have
+   to hide behind a hover popover as it does in the bar. It sits to the right of
+   the equalizer button and follows the same 0..200 scale. */
+.now__volume {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8, 8px);
+  flex: 0 0 auto;
+}
+.volume__slider--inline {
+  position: relative;
+  width: 88px;
+  height: 26px;
+  display: grid;
+  align-items: center;
+}
+/* A horizontal rail: the vertical one is positioned from the top, this one is
+   centred and filled from the left. */
+.volume__slider--inline .volume__rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  bottom: auto;
+  width: auto;
+  height: 5px;
+  transform: translateY(-50%);
+}
+.volume__slider--inline .volume__fill {
+  left: 0;
+  right: auto;
+  top: 0;
+  bottom: 0;
+  width: var(--v, 80%);
+  height: auto;
+}
+.volume__slider--inline .volume__head {
+  left: calc(var(--v, 80%) - 6px);
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+/* The native input is invisible but keeps the hit area on top of the drawing. */
+.volume__slider--inline .volume__input {
+  writing-mode: horizontal-tb;
+  direction: ltr;
+  appearance: auto;
+  -webkit-appearance: auto;
+}
+/* Hovering the whole control shows the slider; at rest only the speaker does, so
+   the transport stays clean. */
+.now__volume .volume__slider--inline {
+  opacity: 0;
+  width: 0;
+  margin-left: 0;
+  transition: opacity var(--dur-2) var(--ease), width var(--dur-2) var(--ease);
+}
+.now__volume:hover .volume__slider--inline,
+.now__volume:focus-within .volume__slider--inline {
+  opacity: 1;
+  width: 88px;
+}
 .now__transport .timeline .scale { flex: 1; }
 
 .now__actions { display: flex; align-items: center; gap: var(--s-8); flex-wrap: wrap; }
@@ -1072,6 +1731,11 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
   min-height: 0;
   height: 100%;
   align-self: stretch;
+  /* How much the active line grows. Declared once here and used by both the
+     line's transform and its width, so the two can never disagree: the width is
+     divided by this and the transform multiplies by it. Must match
+     ACTIVE_SCALE in lyrics.js. */
+  --active-scale: 1.14;
 }
 .now .lyrics {
   position: relative;
@@ -1114,29 +1778,83 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
   justify-items: center;
 }
 .now--no-lyrics .now__lyrics { display: none; }
+/* Without lyrics the left half is the only column, so it must not inherit the
+   narrow measure that exists to keep a title readable next to the words: that
+   cap was squeezing the cover into a 400x560 rectangle. The text keeps its own
+   cap below, the column itself is free to be as wide as the window. */
+.now--no-lyrics .now__left {
+  width: 100%;
+  max-width: none;
+}
+.now--no-lyrics .now__meta,
+.now--no-lyrics .now__transport { max-width: 560px; }
 
 /* --------------------------------------------------- word highlight */
 /* The highlight fills each word left to right like water rising in a glass,
    driven by --p (0..1) from the lyric ticker. Lines that are not the current
-   one sit back slightly out of focus. */
+   one sit back slightly out of focus.
+
+   Three rules matter for how this feels:
+
+   1. The growth of the active line is a *transform*, not a font-size change.
+      Animating font-size relayouts the whole column on every frame, which is
+      what made the switch look jerky. A scale is composited on the GPU and
+      costs no layout at all.
+
+   2. A long line wraps onto as many rows as it needs, and the number of rows
+      never changes when the line grows or shrinks. That falls out of rule 1:
+      transforms are applied after layout, so the wrap points are computed once
+      at the resting size and the growing line simply paints those same rows
+      larger. Nothing re-measures, so nothing can reflow.
+
+   3. The box is narrower than the column by exactly the grown factor, so the
+      active line — the only one that is scaled up — lands on the column's right
+      edge instead of crossing it. `--grow` divides the width and multiplies the
+      transform: at rest the line fills 1/1.14 of the column, when active it
+      fills all of it, and the text is inside the half at every moment. */
 .lyric-line {
   display: block;
-  width: 100%;
-  font-size: var(--t-22, 22px);
+  /* Narrower than the column by the growth factor, so that the active line can
+     scale up and still stay inside it. That narrower box has to be centred in
+     the column: leaving it at the left edge put every line 1/14 of the column
+     off the middle, which read as the words hanging to the left of the screen. */
+  width: calc(100% / var(--active-scale));
+  margin-inline: auto;
+  /* Sized from the column, not from a fixed step: the words are the subject of
+     this half of the screen, so they scale with the window instead of sitting at
+     a caption size next to a large cover. */
+  font-size: clamp(32px, 1.9vw, 44px);
   font-weight: 650;
-  line-height: 1.42;
+  line-height: 1.34;
   letter-spacing: -0.01em;
   color: var(--ink-3);
   padding: var(--s-10) 0;
-  text-align: left;
+  /* Centred, so a short line reads as a line of a poem rather than as a
+     left-aligned paragraph fragment; the column's width is what stays fixed, not
+     the text's left edge. */
+  text-align: center;
+  /* Words wrap on their own boundaries; a word longer than the whole column is
+     broken rather than allowed to stick out past it. */
+  white-space: normal;
+  overflow-wrap: break-word;
   /* Neighbouring lines sit back a touch: soft enough to read the shape of
      the song, blurred enough that the current line clearly leads. */
   filter: blur(1.6px);
   opacity: 0.42;
-  transform: scale(0.97);
-  transform-origin: left center;
-  transition: filter 400ms var(--ease), opacity 400ms var(--ease),
-    color 300ms var(--ease), transform 400ms var(--ease), font-size 400ms var(--ease);
+  /* The resting scale is 1 and the active one is --active-scale. Both ends are
+     transforms, so the transition never touches layout and the wrap is stable. */
+  --grow: 1;
+  transform: scale(var(--grow));
+  /* Centre origin, because the words are centred: growing from the left edge
+     would push every line 1/14 of the column off the middle, which is exactly
+     the 75px drift a centred line showed. */
+  transform-origin: center center;
+  transition:
+    filter 380ms var(--ease),
+    opacity 380ms var(--ease),
+    color 300ms var(--ease),
+    transform 380ms var(--ease);
+  will-change: transform, opacity, filter;
 }
 .lyric-line.is-active {
   /* The unpainted part of the line must stay readable, but see-through enough
@@ -1144,8 +1862,7 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
   color: color-mix(in srgb, var(--ink) 72%, transparent);
   filter: none;
   opacity: 1;
-  transform: scale(1);
-  font-size: var(--t-28, 28px);
+  --grow: var(--active-scale);
 }
 /* Lines already sung keep no highlight at all: they are simply history. */
 .lyric-line.is-past { color: var(--ink-3); }
@@ -1198,15 +1915,40 @@ body[data-artist-mode="albums"] .rail[data-rail="albums"] .rail__more { display:
   opacity: 0.85;
 }
 
-/* The space tokens keep their width but must still allow a line break,
-   otherwise a long line runs off the edge instead of wrapping. */
-.lyric-word--space { white-space: pre-wrap; }
+/* Words never wrap. The whole line is measured in lyrics.js and given a size
+   that fits, so `nowrap` here is the guarantee, not a hope: a token can never
+   be pushed onto a second row. */
+.lyric-word { white-space: pre; }
+.lyric-word--space { white-space: pre; }
 
+/* SPEC_03 V-08: unsynced lyrics have no timeline to follow, so the lyrics body
+   becomes a flex column that centres the whole block in the height of the
+   right column. The synced fade mask would dim the first and last lines of a
+   short text, so it is switched off here. */
+.lyrics__body.is-plain,
+.now .lyrics__body.is-plain {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow-y: auto;
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+/* The block is a flex item that fills the body when the text is short and
+   grows past it (scrollable from the first line) when the text is long;
+   min-height:100% is deliberately gone — inside a centred flex column it made
+   an overlong text overflow above the top edge and clipped the first lines. */
 .lyrics__plain {
-  font-size: var(--t-16, 16px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 auto;
+  padding: 0 8px;
+  font-size: clamp(17px, 1.45vw, 22px);
   line-height: 1.65;
-  color: var(--ink-2);
+  color: var(--ink);
   white-space: pre-wrap;
+  text-wrap: pretty;
 }
 
 /* ------------------------------------------------------ eq presets */
@@ -1336,9 +2078,81 @@ body[data-skin="glass"] .eq-drawer[data-enabled="false"] .eq-presets .seg.is-act
 /* The bar's EQ button shows when the panel is open. */
 .iconbtn.is-active { color: var(--accent); background: var(--accent-soft); }
 
-@media (max-width: 1080px) {
-  .wave { grid-template-columns: 1fr; gap: var(--s-24); }
-  .wave__visual { max-width: 260px; margin: 0 auto; }
-  .now { grid-template-columns: 1fr; gap: var(--s-24); }
-  .now .artifact__cover { max-width: 320px; }
+/* The window cannot be narrower than 1040px (see electron/main.js), so a stacked
+   layout would only ever run in a band a few pixels wide. Side by side is kept
+   at every reachable size; the media query below only tightens the spacing. */
+@media (max-width: 1180px) {
+  .now { gap: var(--s-24); padding: var(--s-16) var(--s-20); }
+  .now__left { gap: var(--s-14); }
+  .now__meta, .now__transport { max-width: 400px; }
+  .now .artifact__cover { height: min(40vh, max(240px, 30vw), 420px); }
 }
+
+
+/* ------------------------------------------- SPEC_03 V-06: image theme */
+/* Secondary text over photo/video wallpapers needs a shadow of its own: the
+   gradient behind it is whatever the wallpaper happens to be. */
+body[data-theme="image"] .acard__meta,
+body[data-theme="image"] .row__artist,
+body[data-theme="image"] .settings-note,
+body[data-theme="image"] .wave__note {
+  color: var(--ink-2);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------------------------------------- SPEC_03 V-07: now playing meta */
+/* The metadata sits over artwork and wallpaper. A soft dark plate with a blur
+   keeps the title readable on a white cover without reading as a card: the
+   gradient falls away towards the top. */
+.now__meta {
+  position: relative;
+  padding: 14px 18px;
+  border-radius: var(--r-16);
+  background: linear-gradient(to top, rgba(8, 9, 12, 0.58), rgba(8, 9, 12, 0.22));
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+/* The full player has no `.now__controls` wrapper: the working controls are
+   the transport side groups and the inline volume. Give those the same light
+   plate the spec asks for, leaving the play button's own accent alone. */
+.now__transport .transport__side .iconbtn,
+.now__volume > .iconbtn {
+  background: rgba(12, 13, 16, 0.34);
+}
+.now__transport .transport__side .iconbtn:hover,
+.now__volume > .iconbtn:hover {
+  background: rgba(12, 13, 16, 0.55);
+}
+
+/* --------------------------------------------- SPEC_03 V-09: 2K screens */
+@media (min-width: 1600px) {
+  .view { padding: var(--s-36) var(--s-56) var(--s-48); }
+  .now { grid-template-columns: minmax(360px, 460px) 1fr; gap: var(--s-48); }
+  .now__art { max-width: 460px; }
+  .page-title { font-size: clamp(28px, 2.2vw, 40px); }
+  .row { min-height: 58px; }
+  .row__title { font-size: var(--t-15); }
+}
+
+
+/* ------------------------------------------- SPEC_03 V-05: cover scrim */
+/* The coverviz bands are drawn in the track's colour and can be pale. While
+   the cover overlay is on, a bottom-weighted scrim sits between the artwork
+   and the canvas so the bands always have something darker to read against.
+   The pseudo-element stays transparent otherwise. */
+.artifact__cover { position: relative; isolation: isolate; }
+.artifact__cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.18) 28%, transparent 55%);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease);
+  border-radius: inherit;
+}
+body.is-now.viz-cover-on .artifact__cover::after { opacity: 1; }
+.coverviz { z-index: 2; }

@@ -19,6 +19,12 @@ export const state = {
   playing: false,
   buffering: false,
   token: null,          // active stream token
+  playGeneration: 0,    // monotonic counter of playback attempts
+  isResolving: false,   // true while the current track is being resolved
+  streamWatcher: null,  // interval that waits for a partial stream to finish
+  partialStream: false, // true while a downloaded stream is still incomplete
+  lastDuration: 0,      // last duration shown for the current track, seconds
+  currentKeyAtTimeline: '', // track key that lastDuration belongs to
   deviceCode: null,     // pending yandex device flow
   bypass: null,         // zapret status
   searchSource: 'yandex',
@@ -37,6 +43,27 @@ export const state = {
 
 export const listeners = new Set();
 
+// Shared between modules: the API client and the saved settings. They are
+// live bindings, so a module that reads `settings` sees every update made by
+// settings-view without holding a copy of its own.
+export let api = null;
+export let settings = null;
+export let pendingSettings = {};
+export let currentQueueSource = 'library';
+
+export function setSettings(next) {
+  settings = next;
+  state.settings = next;
+}
+
+export function setPendingSettings(next) {
+  pendingSettings = next;
+}
+
+export function setQueueSource(source) {
+  currentQueueSource = source;
+}
+
 export function subscribe(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -54,8 +81,9 @@ export function notify(patch = null) {
 }
 
 export function initApi(base) {
-  state.api = new Api(base);
-  return state.api;
+  api = new Api(base);
+  state.api = api;
+  return api;
 }
 
 // ------------------------------------------------------------- persistence

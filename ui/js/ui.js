@@ -33,6 +33,68 @@ export function toast(message, kind = '') {
   }, kind === 'error' ? 4200 : 2600);
 }
 
+/**
+ * A toast that carries a button and stays until it is answered.
+ *
+ * An update must not install itself without a word, and it must not be a modal
+ * either: the listener is in the middle of something. This is the small window
+ * the brief asks for — it appears in the corner, says a version is ready, and
+ * offers one button. Returns a function that dismisses it.
+ */
+export function notice({ title, text, action, onAction, dismiss = true } = {}) {
+  toastHost ||= $('[data-toasts]');
+  if (!toastHost) return () => {};
+  const node = document.createElement('div');
+  node.className = 'toast toast--notice';
+
+  const body = document.createElement('div');
+  body.className = 'toast__body';
+  const strong = document.createElement('strong');
+  strong.className = 'toast__title';
+  strong.textContent = title || '';
+  body.appendChild(strong);
+  if (text) {
+    const line = document.createElement('span');
+    line.className = 'toast__text';
+    line.textContent = text;
+    body.appendChild(line);
+  }
+  node.appendChild(body);
+
+  const close = () => {
+    node.classList.add('is-leaving');
+    setTimeout(() => node.remove(), 220);
+  };
+
+  if (action) {
+    const button = document.createElement('button');
+    button.className = 'toast__action';
+    button.type = 'button';
+    button.textContent = action;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await onAction?.();
+      } finally {
+        button.disabled = false;
+      }
+    });
+    node.appendChild(button);
+  }
+  if (dismiss) {
+    const x = document.createElement('button');
+    x.className = 'toast__close';
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Скрыть');
+    x.textContent = '×';
+    x.addEventListener('click', close);
+    node.appendChild(x);
+  }
+
+  toastHost.appendChild(node);
+  return close;
+}
+
 export function openModal(name) {
   const modal = $(`[data-modal="${name}"]`);
   if (!modal) return null;

@@ -37,3 +37,9 @@ __pycache__/
 *.pyc
 *.pyo
 .venv/
+.vs/
+
+# AI workspace & specs
+architect-only/
+SPECS/
+CLAUDE.md

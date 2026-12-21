@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<title>Aurora — установка</title>
+<style>
+  /* The installer's only screen set. This file is embedded in the C# host and
+     loaded with SetVirtualHostNameToFolderMapping, so it talks to the host
+     through window.chrome.webview.postMessage.
+
+     The window is a fixed 1360x880 and cannot be resized, so nothing here is
+     fluid: every measurement is a real pixel the design was drawn at. */
+
+  :root {
+    --bg: #0d0e10;
+    --surface-1: #141518;
+    --surface-2: #1b1d21;
+    --surface-hover: #2a2d32;
+    --line: rgba(226, 232, 240, 0.08);
+    --ink: #e8eaed;
+    --ink-2: #9aa1ab;
+    --ink-3: #6d757f;
+    --accent: #e0a45e;
+    --accent-deep: #c8833c;
+    /* Motion tokens. They MUST exist: a transition that references an
+       undefined custom property is dropped whole and silently. */
+    --ease: cubic-bezier(0.32, 0.72, 0.24, 1);
+    --dur-1: 130ms;
+    --dur-3: 340ms;
+    --titlebar-h: 40px;
+    --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    background: var(--surface-1);
+    font-family: var(--font-ui);
+    color: var(--ink);
+    user-select: none;
+  }
+
+  .setup {
+    width: 1360px;
+    height: 880px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ------------------------------------------------------- title bar */
+  .titlebar {
+    height: var(--titlebar-h);
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 8px 0 16px;
+  }
+
+  .titlebar__brand { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
+  .titlebar__brand .mark { width: 17px; height: 17px; display: block; }
+  .titlebar__name { font-size: 13px; font-weight: 600; letter-spacing: 0.014em; }
+  .titlebar__drag { flex: 1; height: 100%; }
+  .titlebar__tools { display: flex; gap: 2px; }
+
+  .winbtn {
+    width: 38px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    color: var(--ink-2);
+    background: none;
+    border: 0;
+    padding: 0;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+  }
+  .winbtn svg { width: 11px; height: 11px; display: block; }
+  .winbtn:hover { background: var(--surface-hover); color: var(--ink); }
+  .winbtn--close:hover { background: #c24437; color: #fff; }
+
+  /* ------------------------------------------------------ window body */
+  .windowbody { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+
+  .screen {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    padding: 64px 96px;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(16px);
+    transition:
+      opacity var(--dur-3) var(--ease),
+      transform var(--dur-3) var(--ease),
+      visibility 0s linear var(--dur-3);
+  }
+
+  /* `.is-shown` is added a frame after the screen is unhidden, so there is
+     always a painted "before" state for the opacity to animate from. */
+  .screen.is-shown {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    transition:
+      opacity var(--dur-3) var(--ease),
+      transform var(--dur-3) var(--ease),
+      visibility 0s;
+  }
+
+  .screen.is-leaving { opacity: 0; transform: translateY(-16px); visibility: visible; }
+
+  /* ---------------------------------------------------- screen: welcome */
+  .screen--welcome { place-items: center; text-align: center; }
+
+  .welcome { display: grid; justify-items: center; gap: 22px; }
+
+  .welcome__mark { width: 96px; height: 96px; display: block; color: var(--accent); }
+
+  .welcome__title {
+    margin: 0;
+    font-size: 46px;
+    font-weight: 760;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+
+  .welcome__lead {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.6;
+    color: var(--ink-2);
+    max-width: 46ch;
+  }
+
+  /* ------------------------------------------------ screen: terms */
+  .screen--terms {
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 22px;
+    padding: 52px 96px 96px;
+    align-content: start;
+  }
+
+  .terms__head { display: grid; gap: 8px; }
+  .terms__title, .terms__note { margin: 0; }
+  .terms__title { font-size: 30px; font-weight: 750; letter-spacing: -0.02em; }
+  .terms__note { font-size: 14px; color: var(--ink-3); }
+
+  .terms__tabs {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    justify-self: start;
+  }
+
+  .terms__tab {
+    height: 34px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ink-3);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+  }
+  .terms__tab:hover { color: var(--ink-2); }
+  .terms__tab.is-active { background: var(--surface-hover); color: var(--ink); }
+
+  .terms__scroll {
+    overflow-y: auto;
+    padding: 24px 28px 32px;
+    border-radius: 14px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-size: 13.5px;
+    line-height: 1.75;
+    color: var(--ink-2);
+    user-select: text;
+    scrollbar-width: thin;
+  }
+
+  .terms__scroll h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; color: var(--ink); }
+  .terms__scroll h3:not(:first-child) { margin-top: 24px; }
+  .terms__scroll p { margin: 0 0 10px; }
+  .terms__scroll ul { margin: 0 0 10px; padding-left: 20px; }
+  .terms__scroll li { margin-bottom: 5px; }
+
+  .terms__scroll .clause { display: flex; gap: 12px; }
+  .terms__scroll .clause__n {
+    flex: none;
+    min-width: 26px;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    padding-top: 1px;
+  }
+  .terms__scroll .clause__body { min-width: 0; }
+
+  .terms__scroll .doc { display: none; }
+  .terms__scroll .doc.is-active { display: block; }
+
+  /* ------------------------------------------------ screen: location */
+  .screen--location {
+    grid-template-rows: auto auto;
+    grid-template-columns: 1fr;
+    align-content: center;
+    gap: 30px;
+    padding: 52px 96px 96px;
+    justify-items: center;
+  }
+
+  .location__head { display: grid; gap: 8px; justify-items: center; }
+
+  .location__title {
+    margin: 0;
+    font-size: 30px;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    text-align: center;
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+  }
+
+  /* The slot the word grows into: zero-width at rest, so "Установка" sits in
+     the exact middle; expanding it pushes the title left at the same speed the
+     word appears, which keeps the pair centred on every frame. */
+  .location__state-slot {
+    display: grid;
+    grid-template-columns: 0fr;
+    overflow: hidden;
+    transition: grid-template-columns 460ms var(--ease);
+  }
+  .screen--location.is-finished .location__state-slot { grid-template-columns: 1fr; }
+  .location__state-slot > * { min-width: 0; }
+
+  .location__state {
+    display: block;
+    font-size: inherit;
+    font-weight: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    white-space: nowrap;
+    padding-left: 10px;
+    opacity: 0;
+    filter: blur(4px);
+    transition: opacity 460ms var(--ease), filter 460ms var(--ease);
+  }
+  .screen--location.is-finished .location__state { opacity: 1; filter: blur(0); }
+
+  .location__panes {
+    display: grid;
+    width: 100%;
+    max-width: 780px;
+    text-align: left;
+  }
+  .location__panes > * {
+    grid-area: 1 / 1;
+    transition: opacity var(--dur-3) var(--ease), transform var(--dur-3) var(--ease);
+  }
+
+  .location__body {
+    display: grid;
+    gap: 26px;
+    align-content: start;
+    width: 100%;
+    max-width: 780px;
+    text-align: left;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .screen--location.is-installing .location__body {
+    opacity: 0;
+    transform: translateY(-12px);
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .field__label {
+    display: block;
+    margin-bottom: 9px;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--ink-3);
+    text-align: center;
+  }
+
+  .pathrow { display: flex; gap: 8px; align-items: stretch; }
+
+  .pathfield {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 13px;
+    color: var(--ink);
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+  }
+  .pathfield:hover { background: var(--surface-hover); border-color: rgba(226, 232, 240, 0.16); }
+  .pathrow .btn { height: 44px; border-color: var(--line); background: var(--surface-2); color: var(--ink-2); }
+  .pathrow .btn:hover { background: var(--surface-hover); color: var(--ink); }
+
+  .contents {
+    border-radius: 14px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+
+  .contents__row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 18px;
+    align-items: center;
+    padding: 13px 18px;
+    font-size: 13.5px;
+  }
+  .contents__row + .contents__row { border-top: 1px solid var(--line); }
+  .contents__name { color: var(--ink); }
+  .contents__name small { display: block; margin-top: 2px; font-size: 12px; color: var(--ink-3); }
+  .contents__size {
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .contents__row--total { background: rgba(255, 255, 255, 0.02); font-weight: 650; }
+  .contents__row--total .contents__size { color: var(--ink-2); font-weight: 650; }
+
+  .location__free { font-size: 12.5px; color: var(--ink-3); }
+  .location__free b { color: var(--ink-2); font-weight: 600; }
+
+  /* ------------------------------------------------ install progress */
+  .install {
+    display: grid;
+    justify-items: stretch;
+    align-content: start;
+    gap: 14px;
+    width: 100%;
+    max-width: 780px;
+    text-align: left;
+    opacity: 0;
+    transform: translateY(12px);
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .screen--location.is-installing .install {
+    opacity: 1;
+    transform: translateY(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .install__time {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+  .install__time b { color: var(--ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .screen--location.is-finished .install__time span { display: none; }
+
+  .bar { height: 6px; border-radius: 99px; background: rgba(226, 232, 240, 0.09); overflow: hidden; }
+
+  .bar__fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--accent-deep) 0%, var(--accent) 100%);
+    box-shadow: 0 0 14px -2px rgba(224, 164, 94, 0.55);
+    transition: width 220ms linear;
+  }
+
+  .install__now {
+    margin-top: 2px;
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .install__done {
+    display: grid;
+    gap: 3px;
+    max-height: 178px;
+    overflow: hidden;
+    mask-image: linear-gradient(180deg, #000 62%, transparent 100%);
+    -webkit-mask-image: linear-gradient(180deg, #000 62%, transparent 100%);
+  }
+
+  .install__done div {
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--ink-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: done-in 220ms var(--ease);
+  }
+
+  @keyframes done-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ------------------------------------------------------- action row */
+  .windowbody__action {
+    position: absolute;
+    right: 32px;
+    bottom: 28px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    z-index: 2;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 22px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+  }
+  .btn:hover { background: var(--surface-hover); color: var(--ink); }
+
+  /* A `.btn` that is hidden must actually disappear: the browser's
+     `[hidden] { display: none }` loses to `.btn { display: inline-flex }`. */
+  .btn[hidden] { display: none; }
+  .windowbody__action .btn[data-finish-btn] { display: none; }
+  .windowbody__action.is-finished .btn[data-finish-btn] { display: inline-flex; }
+
+  /* ------------------------------------------------------- fatal error */
+  .fatal {
+    position: absolute;
+    inset: 0;
+    display: none;
+    place-items: center;
+    background: var(--surface-1);
+    z-index: 5;
+    text-align: center;
+    padding: 96px;
+  }
+  .fatal.is-shown { display: grid; }
+  .fatal__box { display: grid; gap: 16px; justify-items: center; max-width: 60ch; }
+  .fatal__title { margin: 0; font-size: 24px; font-weight: 750; }
+  .fatal__text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--ink-2); }
+  .fatal__code {
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 12px;
+    color: var(--ink-3);
+    user-select: text;
+    word-break: break-all;
+  }
+</style>
+</head>
+<body>
+
+<div class="setup">
+  <header class="titlebar">
+    <div class="titlebar__brand">
+      <svg class="mark" viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M10 2.4 12.4 8.2 18.4 10 12.4 11.8 10 17.6 7.6 11.8 1.6 10 7.6 8.2Z"
+              fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+        <circle cx="10" cy="10" r="1.6" fill="currentColor"/>
+      </svg>
+      <span class="titlebar__name">Aurora</span>
+    </div>
+
+    <div class="titlebar__drag"></div>
+
+    <!-- No maximise: the window is a fixed size on purpose, so the button
+         would only promise something the host refuses to do. -->
+    <div class="titlebar__tools">
+      <button class="winbtn" data-window="minimize" aria-label="Свернуть">
+        <svg viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M2.5 6h7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button class="winbtn winbtn--close" data-window="close" aria-label="Закрыть">
+        <svg viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3.3 3.3 8.7 8.7M8.7 3.3 3.3 8.7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="windowbody">
+
+    <section class="screen screen--welcome is-shown" data-screen="welcome">
+      <div class="welcome">
+        <svg class="welcome__mark" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M10 2.4 12.4 8.2 18.4 10 12.4 11.8 10 17.6 7.6 11.8 1.6 10 7.6 8.2Z"
+                fill="none" stroke="currentColor" stroke-width="0.9" stroke-linejoin="round"/>
+          <circle cx="10" cy="10" r="1.5" fill="currentColor"/>
+        </svg>
+        <h1 class="welcome__title">Aurora</h1>
+        <p class="welcome__lead">Музыка из Яндекс Музыки, SoundCloud и YouTube Music — в одном окне.</p>
+      </div>
+    </section>
+
+    <section class="screen screen--terms" data-screen="terms">
+      <div class="terms__head">
+        <h2 class="terms__title">Условия и конфиденциальность</h2>
+        <p class="terms__note">Нажимая кнопку «Принять и продолжить», вы соглашаетесь со всем, что написано ниже.</p>
+      </div>
+
+      <div class="terms__tabs" role="tablist">
+        <button class="terms__tab is-active" data-tab="terms" role="tab" aria-selected="true">Условия пользования</button>
+        <button class="terms__tab" data-tab="privacy" role="tab" aria-selected="false">Конфиденциальность</button>
+      </div>
+
+      <div class="terms__scroll">
+
+        <div class="doc is-active" data-doc="terms">
+          <h3>1. Общее</h3>
+          <div class="clause"><span class="clause__n">1.1</span><div class="clause__body">
+            Условия действуют для приложения Aurora на всех платформах. Устанавливая и используя плеер, вы соглашаетесь с ними.
+          </div></div>
+          <div class="clause"><span class="clause__n">1.2</span><div class="clause__body">
+            Aurora — бесплатный плеер с открытым исходным кодом. Пользоваться им можно лично и некоммерчески.
+          </div></div>
+
+          <h3>2. Музыка</h3>
+          <div class="clause"><span class="clause__n">2.1</span><div class="clause__body">
+            Aurora находит и играет музыку с других площадок: Яндекс Музыки, SoundCloud и YouTube Music. Музыка принадлежит правообладателям — плеер не даёт на неё прав и не заменяет подписку площадки.
+          </div></div>
+          <div class="clause"><span class="clause__n">2.2</span><div class="clause__body">
+            В приложении нет ни одного трека. Оно воспроизводит только то, доступ к чему у вас уже есть по вашей учётной записи.
+          </div></div>
+
+          <h3>3. Лицензия</h3>
+          <div class="clause"><span class="clause__n">3.1</span><div class="clause__body">
+            Код, дизайн и логотип принадлежат Aurora. У сторонних компонентов свои лицензии, и они сохраняют силу.
+          </div></div>
+          <div class="clause"><span class="clause__n">3.2</span><div class="clause__body">
+            Код открыт: его можно изучать, изменять и собирать для себя. Продавать сборки и выдавать их за официальные нельзя.
+          </div></div>
+
+          <h3>4. Правила</h3>
+          <div class="clause"><span class="clause__n">4.1</span><div class="clause__body">
+            Вы отвечаете за свою учётную запись. Нельзя входить в чужие аккаунты, обходить ограничения площадок и мешать работе плеера.
+          </div></div>
+
+          <h3>5. Работа приложения</h3>
+          <div class="clause"><span class="clause__n">5.1</span><div class="clause__body">
+            Плеер предоставляется «как есть»: возможны ошибки и перерывы. Полная совместимость со всеми устройствами и системами не гарантируется.
+          </div></div>
+          <div class="clause"><span class="clause__n">5.2</span><div class="clause__body">
+            Автор не отвечает за убытки или невозможность слушать музыку из-за оборудования пользователя, ограничений сторонних сервисов или изменений на их стороне.
+          </div></div>
+
+          <h3>6. Обновления</h3>
+          <div class="clause"><span class="clause__n">6.1</span><div class="clause__body">
+            Плеер проверяет наличие новых версий и предлагает обновиться. Загрузка начинается только по вашему нажатию.
+          </div></div>
+        </div>
+
+        <div class="doc" data-doc="privacy">
+          <h3>1. Что обрабатывается</h3>
+          <div class="clause"><span class="clause__n">1.1</span><div class="clause__body">
+            Пользуясь Aurora, вы соглашаетесь с этой политикой. Плеер обрабатывает:
+            <ul>
+              <li>данные входа в Яндекс Музыку: логин и токен доступа;</li>
+              <li>историю прослушиваний и плейлисты, нужные для рекомендаций;</li>
+              <li>настройки: тему, акцент, эквалайзер, громкость;</li>
+              <li>адрес запроса к сервисам площадок, чтобы получить музыку.</li>
+            </ul>
+          </div></div>
+
+          <h3>2. Где это хранится</h3>
+          <div class="clause"><span class="clause__n">2.1</span><div class="clause__body">
+            Всё перечисленное хранится на вашем компьютере. У Aurora нет собственного сервера, куда стекались бы ваши данные, — их просто некуда отправлять.
+          </div></div>
+          <div class="clause"><span class="clause__n">2.2</span><div class="clause__body">
+            Логин и токен Яндекс Музыки лежат в зашифрованном виде в папке данных приложения. Удаление этой папки стирает их полностью.
+          </div></div>
+
+          <h3>3. Кому передаётся</h3>
+          <div class="clause"><span class="clause__n">3.1</span><div class="clause__body">
+            Только тем сервисам, к которым вы обращаетесь сами: Яндекс Музыке, SoundCloud и YouTube Music.
+          </div></div>
+          <div class="clause"><span class="clause__n">3.2</span><div class="clause__body">
+            Никаким другим лицам данные не передаются. Исключение одно — требование закона.
+          </div></div>
+
+          <h3>4. Чего нет</h3>
+          <div class="clause"><span class="clause__n">4.1</span><div class="clause__body">
+            Нет телеметрии, нет аналитики, нет рекламных идентификаторов.
+          </div></div>
+          <div class="clause"><span class="clause__n">4.2</span><div class="clause__body">
+            Учётной записи Aurora не существует: регистрации нет, почту приложение не спрашивает.
+          </div></div>
+        </div>
+
+      </div>
+    </section>
+
+    <section class="screen screen--location" data-screen="location">
+      <div class="location__head">
+        <h2 class="location__title">
+          Установка<span class="location__state-slot"><span class="location__state" data-state>завершена</span></span>
+        </h2>
+      </div>
+
+      <div class="location__panes">
+        <div class="location__body">
+          <div class="field">
+            <span class="field__label">Папка установки</span>
+            <div class="pathrow">
+              <button class="pathfield" id="path" data-action="pick-folder">C:\Program Files\Aurora</button>
+              <button class="btn" data-action="pick-folder">Изменить…</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field__label">Что будет установлено</span>
+            <div class="contents">
+              <div class="contents__row">
+                <span class="contents__name">
+                  Приложение Aurora
+                  <small>Плеер, интерфейс и все встроенные звуковые движки</small>
+                </span>
+                <span class="contents__size">354 МБ</span>
+              </div>
+              <div class="contents__row">
+                <span class="contents__name">
+                  Среда выполнения
+                  <small>Python — скачивается с python.org при установке</small>
+                </span>
+                <span class="contents__size">22 МБ</span>
+              </div>
+              <div class="contents__row">
+                <span class="contents__name">
+                  FFmpeg
+                  <small>Конвертация и обработка звука — скачивается при установке</small>
+                </span>
+                <span class="contents__size">83 МБ</span>
+              </div>
+              <div class="contents__row contents__row--total">
+                <span class="contents__name">Всего</span>
+                <span class="contents__size">459 МБ</span>
+              </div>
+            </div>
+          </div>
+
+          <p class="location__free" data-free></p>
+        </div>
+
+        <div class="install" data-install>
+          <div class="install__time">
+            <span id="install-eta">Подготовка…</span>
+            <b id="install-pct">0%</b>
+          </div>
+
+          <div class="bar">
+            <div class="bar__fill" data-bar></div>
+          </div>
+
+          <div class="install__now" data-now>Подготовка…</div>
+          <div class="install__done" data-done></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="windowbody__action">
+      <button class="btn" data-action="back">Назад</button>
+      <button class="btn" data-action="cancel">Отмена</button>
+      <button class="btn" data-action="next">Продолжить</button>
+      <button class="btn" data-action="finish" data-finish-btn>Завершить</button>
+      <button class="btn" data-action="finish-open" data-finish-btn>Завершить и открыть Aurora</button>
+    </div>
+
+    <!-- Where a failed install explains itself instead of silently closing. -->
+    <div class="fatal" data-fatal>
+      <div class="fatal__box">
+        <h2 class="fatal__title" data-fatal-title>Не удалось установить Aurora</h2>
+        <p class="fatal__text" data-fatal-text></p>
+        <p class="fatal__code" data-fatal-code></p>
+        <button class="btn" data-action="close-fatal">Закрыть</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const host = window.chrome?.webview;
+  const post = (message) => host?.postMessage(message);
+
+  const body = document.querySelector('.windowbody');
+  const screens = [...document.querySelectorAll('.screen')];
+  const next = document.querySelector('[data-action="next"]');
+  const back = document.querySelector('[data-action="back"]');
+  const cancel = document.querySelector('[data-action="cancel"]');
+  const actionRow = document.querySelector('.windowbody__action');
+  const order = ['welcome', 'terms', 'location'];
+  let index = 0;
+
+  // "Назад" exists only on the last screen.
+  const LABELS = {
+    welcome:  { next: 'Продолжить', back: false, cancel: true },
+    terms:    { next: 'Принять и продолжить', back: false, cancel: true },
+    location: { next: 'Установить', back: true, cancel: true },
+  };
+
+  const applyLabels = (name) => {
+    const labels = LABELS[name];
+    next.textContent = labels.next;
+    back.hidden = !labels.back;
+    cancel.hidden = !labels.cancel;
+  };
+
+  const show = (to) => {
+    if (to === index || to < 0 || to >= order.length) return;
+    const from = index;
+    index = to;
+
+    const leaving = screens[from];
+    const entering = screens[to];
+
+    leaving.classList.remove('is-shown');
+    leaving.classList.add('is-leaving');
+    const clear = () => {
+      leaving.classList.remove('is-leaving');
+      leaving.removeEventListener('transitionend', clear);
+    };
+    leaving.addEventListener('transitionend', clear);
+    setTimeout(clear, 480);
+
+    entering.classList.remove('is-leaving');
+    entering.classList.remove('is-shown');
+    void entering.offsetWidth;
+    requestAnimationFrame(() => requestAnimationFrame(() => entering.classList.add('is-shown')));
+
+    body.dataset.screen = order[to];
+    applyLabels(order[to]);
+  };
+
+  // ---- terms tabs
+  const tabs = [...document.querySelectorAll('.terms__tab')];
+  const docs = [...document.querySelectorAll('.doc')];
+  const termsScroll = document.querySelector('.terms__scroll');
+
+  const openDoc = (name) => {
+    for (const tab of tabs) {
+      const on = tab.dataset.tab === name;
+      tab.classList.toggle('is-active', on);
+      tab.setAttribute('aria-selected', String(on));
+    }
+    for (const doc of docs) doc.classList.toggle('is-active', doc.dataset.doc === name);
+    termsScroll.scrollTop = 0;
+  };
+
+  for (const tab of tabs) tab.addEventListener('click', () => openDoc(tab.dataset.tab));
+
+  // ------------------------------------------------------- install view
+  const location = document.querySelector('.screen--location');
+  const bar = document.querySelector('[data-bar]');
+  const nowLine = document.querySelector('[data-now]');
+  const doneList = document.querySelector('[data-done]');
+  const etaLine = document.getElementById('install-eta');
+  const pctLine = document.getElementById('install-pct');
+  const pathField = document.getElementById('path');
+  const freeLine = document.querySelector('[data-free]');
+
+  let installing = false;
+
+  const human = (bytes) => {
+    if (!bytes) return '—';
+    const units = ['Б', 'КБ', 'МБ', 'ГБ'];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+    return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+  };
+
+  /** Paint one state the host reported. Everything on screen comes from here. */
+  const paint = (state) => {
+    if (!state) return;
+
+    if (state.path) pathField.textContent = state.path;
+    if (typeof state.freeBytes === 'number') {
+      const enough = state.freeBytes > (state.needBytes || 0);
+      freeLine.innerHTML = `Свободно на диске: <b>${human(state.freeBytes)}</b>. ` +
+        (enough
+          ? 'Место есть с запасом.'
+          : 'Места может не хватить — освободите немного перед установкой.');
+    }
+
+    if (state.phase && !installing) {
+      // The host decided the install began.
+      installing = true;
+      location.classList.add('is-installing');
+      back.hidden = true;
+      cancel.hidden = true;
+      next.hidden = true;
+      doneList.textContent = '';
+    }
+
+    if (typeof state.percent === 'number') {
+      const pct = Math.max(0, Math.min(100, state.percent));
+      bar.style.width = pct.toFixed(1) + '%';
+      pctLine.textContent = Math.round(pct) + '%';
+    }
+
+    if (typeof state.etaSeconds === 'number' && state.etaSeconds > 0 && state.phase !== 'done') {
+      etaLine.textContent = state.etaSeconds > 3
+        ? `Осталось около ${state.etaSeconds} секунд`
+        : 'Осталось несколько секунд';
+    }
+
+    if (state.current) nowLine.textContent = state.current;
+
+    if (state.finished) {
+      location.classList.add('is-finished');
+      actionRow.classList.add('is-finished');
+      pctLine.textContent = '100%';
+      bar.style.width = '100%';
+      etaLine.textContent = '';
+      nowLine.textContent = 'Готово';
+      next.hidden = true;
+      back.hidden = true;
+      cancel.hidden = true;
+    }
+  };
+
+  /** Append one completed line to the greyed list. */
+  const pushDone = (text) => {
+    const line = document.createElement('div');
+    line.textContent = text;
+    doneList.prepend(line);
+    while (doneList.children.length > 9) doneList.lastChild.remove();
+  };
+
+  const showFatal = (message, code) => {
+    const box = document.querySelector('[data-fatal]');
+    document.querySelector('[data-fatal-text]').textContent = message || '';
+    document.querySelector('[data-fatal-code]').textContent = code || '';
+    box.classList.add('is-shown');
+  };
+
+  // --------------------------------------------------- host messages
+  host?.addEventListener('message', (event) => {
+    const message = event.data || {};
+    if (message.type === 'state') paint(message.state);
+    if (message.type === 'done') pushDone(message.text);
+    if (message.type === 'fatal') showFatal(message.message, message.code);
+  });
+
+  // --------------------------------------------------- user actions
+  for (const button of document.querySelectorAll('[data-window]')) {
+    button.addEventListener('click', () => post({ type: 'window', action: button.dataset.window }));
+  }
+
+  // Dragging. WebView2 runs in its own process, so the host never sees the
+  // press; the page reports screen coordinates and the host moves the window by
+  // the same offset. screenX/screenY are in CSS pixels, which is what the design
+  // is measured in, and the host scales them by the DPI factor.
+  const dragStrip = document.querySelector('.titlebar__drag');
+  if (dragStrip) {
+    let dragging = false;
+
+    const point = (event) => ({
+      x: Math.round((event.screenX || 0) * devicePixelRatio),
+      y: Math.round((event.screenY || 0) * devicePixelRatio),
+    });
+
+    dragStrip.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return;
+      dragging = true;
+      const p = point(event);
+      post({ type: 'drag', action: 'begin', x: p.x, y: p.y });
+      event.preventDefault();
+    });
+
+    // Listening on window keeps the drag alive when the pointer leaves the strip.
+    window.addEventListener('mousemove', (event) => {
+      if (!dragging) return;
+      const p = point(event);
+      post({ type: 'drag', action: 'move', x: p.x, y: p.y });
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!dragging) return;
+      dragging = false;
+      post({ type: 'drag', action: 'end' });
+    });
+  }
+
+  next.addEventListener('click', () => {
+    if (index < order.length - 1) {
+      show(index + 1);
+      // The host needs to know which screen it is on to size its buttons and
+      // to run the right work.
+      post({ type: 'screen', name: order[index] });
+      return;
+    }
+    post({ type: 'install' });
+  });
+
+  back.addEventListener('click', () => {
+    if (index > 0) {
+      show(index - 1);
+      post({ type: 'screen', name: order[index] });
+    }
+  });
+
+  // "Отмена" closes the installer everywhere, as does "Завершить".
+  cancel.addEventListener('click', () => post({ type: 'cancel' }));
+
+  document.querySelector('[data-action="finish"]')
+    .addEventListener('click', () => post({ type: 'finish', open: false }));
+  document.querySelector('[data-action="finish-open"]')
+    .addEventListener('click', () => post({ type: 'finish', open: true }));
+  document.querySelector('[data-action="close-fatal"]')
+    .addEventListener('click', () => post({ type: 'cancel' }));
+
+  for (const button of document.querySelectorAll('[data-action="pick-folder"]')) {
+    button.addEventListener('click', () => post({ type: 'pick-folder' }));
+  }
+
+  applyLabels(order[0]);
+  body.dataset.screen = order[0];
+  post({ type: 'ready' });
+})();
+</script>
+
+</body>
+</html>

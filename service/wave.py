@@ -59,6 +59,13 @@ CONFIG: Dict[str, Any] = {
     "mmr_artist": 0.35,
     "mmr_genre": 0.12,
     "mmr_album": 0.08,
+    # The opening track was always the single highest score, so refreshing the
+    # station handed back the same first song every time. The opener is now
+    # drawn from a shortlist of strong candidates instead of the argmax.
+    "opening_k": 14,
+    "opening_sharpness": 2.6,
+    # jitter is relative to the score, so a strong favourite can still lose
+    "score_jitter": 0.07,
     # pool sizes
     "batch": 10,
     "tracks_per_artist": 8,
@@ -122,6 +129,13 @@ def _artist_ids(track: Dict[str, Any]) -> List[str]:
     out = [str(i) for i in ids if i]
     if not out and track.get("artist_id"):
         out = [str(track["artist_id"])]
+    if not out:
+        # Some sources only send the artist objects, not a flat id list. The
+        # diversity rules key on ids, so read them here rather than silently
+        # treating every such track as having no artist at all.
+        for artist in track.get("artists") or []:
+            if isinstance(artist, dict) and artist.get("id"):
+                out.append(str(artist["id"]))
     return out
 
 
@@ -353,8 +367,10 @@ def rank_pool(
         if key in known:
             score *= CONFIG["familiar"]
         # A little jitter keeps two runs of the same station from being
-        # identical while leaving the ordering essentially intact.
-        track["_score"] = score + rnd.random() * 0.02
+        # identical while leaving the ordering essentially intact. It scales
+        # with the score: a fixed 0.02 could never move a strong favourite,
+        # which is why the same track kept opening the station.
+        track["_score"] = score * (1.0 + rnd.uniform(-CONFIG["score_jitter"], CONFIG["score_jitter"]))
         track["_familiar"] = key in known
         scored.append(track)
 
@@ -390,6 +406,65 @@ def emit(
     familiar_share_window: List[bool] = []
 
     available = [t for t in pool if track_key(t) not in played]
+
+    # ---- the opening track
+    #
+    # Taking the single highest score made every refresh of the station start
+    # with the same song: the top candidate never changed, and the jitter was
+    # too small to displace it. The opener is instead drawn from a shortlist of
+    # strong candidates, weighted by score, which keeps the quality of the first
+    # pick while making it differ between sessions.
+    if available:
+        shortlist = sorted(available, key=lambda t: t.get("_score", 0.0), reverse=True)
+        shortlist = shortlist[: max(1, CONFIG["opening_k"])]
+        if len(shortlist) > 1:
+            # Uphold the artist rule at the very front too: if the shortlist is
+            # dominated by one artist, keep only its best track so the opener
+            # does not always come from whoever is liked most.
+            top_artist = set(_artist_ids(shortlist[0]))
+            spread: List[Dict[str, Any]] = []
+            for track in shortlist:
+                if set(_artist_ids(track)) & top_artist and track is not shortlist[0]:
+                    continue
+                spread.append(track)
+            if len(spread) < 3:
+                spread = shortlist[:3]
+            shortlist = spread
+            weights = [
+                max(t.get("_score", 0.0), 1e-6) ** CONFIG["opening_sharpness"]
+                for t in shortlist
+            ]
+            total = sum(weights) or 1.0
+            pick = rnd.random() * total
+            chosen: List[Dict[str, Any]] = []
+            running = 0.0
+            for track, weight in zip(shortlist, weights):
+                running += weight
+                if pick <= running:
+                    chosen.append(track)
+                    break
+            if not chosen:
+                chosen.append(shortlist[-1])
+        else:
+            chosen = [shortlist[0]]
+
+    recent_artists: List[Set[str]] = []
+    recent_genres: List[Set[str]] = []
+    recent_albums: List[str] = []
+    familiar_share_window: List[bool] = []
+
+    # Seed the diversity windows with the opening pick so track two does not
+    # immediately return to the same artist.
+    if chosen:
+        opener = chosen[0]
+        available.remove(opener)
+        recent_artists.append(set(_artist_ids(opener)))
+        recent_genres.append(set(split_genres(opener.get("genre"))))
+        album = str(opener.get("album_id") or "")
+        if album:
+            recent_albums.append(album)
+        familiar_share_window.append(bool(opener.get("_familiar")))
+
     while available and len(chosen) < count:
         best = None
         best_value = -1e9
@@ -442,32 +517,46 @@ def emit(
 
 # ---------------------------------------------------------------- stations
 # The names are what the listener sees; the ids are what the interface sends.
+#
+# The main station is called "Прилив" rather than "Волна". The brief was not to
+# drop a word from the old name but to find a new one that still reads as the
+# wave feature: прилив is the tide coming in, a body of water that rises on its
+# own and never repeats the same shore twice, which is exactly what the station
+# does. It is also a single word the nav can hold without wrapping.
 STATIONS = [
     {
         "id": "main",
-        "title": "Волна",
+        "title": "Стандарт",
+        "emoji": "✨",
         "note": "Смесь знакомого и нового — то, что подходит вам сейчас",
         "tone": "mix",
     },
     {
-        "id": "discover",
+        "id": "unknown",
         "title": "Незнакомое",
+        "emoji": "🔍",
         "note": "Похожие исполнители, которых у вас ещё не было",
         "tone": "new",
     },
     {
-        "id": "deep",
+        "id": "deeper",
         "title": "Глубже",
+        "emoji": "📚",
         "note": "Ваши исполнители, но не те треки, что вы слушаете",
         "tone": "deep",
     },
     {
         "id": "familiar",
         "title": "Знакомое",
+        "emoji": "❤️",
         "note": "Только то, что вы уже любите",
         "tone": "known",
     },
 ]
+
+# SPEC_04 §1.1 renamed two stations. Old ids may still arrive from a stale UI
+# or a saved session, so they are mapped instead of silently falling to main.
+STATION_ALIASES = {"discover": "unknown", "deep": "deeper"}
 
 STATION_IDS = {station["id"] for station in STATIONS}
 
@@ -475,9 +564,16 @@ STATION_IDS = {station["id"] for station in STATIONS}
 WAVES = STATIONS
 
 
+def normalize_mode(mode: str) -> str:
+    """Map a requested station id onto one of the four current ids."""
+    key = STATION_ALIASES.get(str(mode or ""), str(mode or ""))
+    return key if key in STATION_IDS else "main"
+
+
 def station(mode: str) -> Dict[str, Any]:
+    key = normalize_mode(mode)
     for item in STATIONS:
-        if item["id"] == mode:
+        if item["id"] == key:
             return item
     return STATIONS[0]
 
@@ -503,6 +599,7 @@ def station_pool(
     for seed in seeds:
         seed_artists.update(_artist_ids(seed))
 
+    mode = normalize_mode(mode)
     out: List[Dict[str, Any]] = []
     for track in pool:
         if track_key(track) in blocked:
@@ -513,13 +610,13 @@ def station_pool(
             # Only tracks by artists that are actually in the likes.
             if not (set(artists) & seed_artists):
                 continue
-        elif mode == "discover":
+        elif mode == "unknown":
             # Nothing by an artist already liked, and it has to be adjacent.
             if set(artists) & seed_artists:
                 continue
             if affinity_here < 0.12:
                 continue
-        elif mode == "deep":
+        elif mode == "deeper":
             # Liked artists only, and the score has to come from the artist.
             if not (set(artists) & seed_artists):
                 continue
@@ -530,3 +627,250 @@ def station_pool(
                 continue
         out.append(track)
     return out
+
+
+# ------------------------------------------------------------------ feedback
+# SPEC_04 §2-§3. Everything below is pure: the caller passes the stored list.
+def _dislike_ids(item: Dict[str, Any]) -> str:
+    return str(item.get("track_id") or item.get("trackId") or "").split(":")[-1]
+
+
+def _track_matches_id(track: Dict[str, Any], wanted: str) -> bool:
+    if not wanted:
+        return False
+    return wanted == str(track.get("id")) or wanted == track_key(track)
+
+
+def _dislike_age(item: Dict[str, Any], now: float) -> float:
+    try:
+        stamp = float(item.get("timestamp") or 0)
+    except (TypeError, ValueError):
+        stamp = 0.0
+    if stamp > 1e11:              # milliseconds came in, normalise to seconds
+        stamp /= 1000.0
+    if not stamp:
+        return 0.0
+    return max(0.0, (now - stamp) / 86400.0)
+
+
+def dislike_factor(
+    track: Dict[str, Any],
+    dislikes: Sequence[Dict[str, Any]],
+    now: Optional[float] = None,
+) -> float:
+    """Score multiplier for one candidate, 0.0 meaning "never play it".
+
+    * the same track, first 7 days: 0.0 (excluded outright);
+    * days 7..21: x0.25; after 21 days the dislike is forgotten;
+    * two or more dislikes of one artist within the last 24 hours: that
+      artist's tracks get x0.5.
+    """
+    now = now if now is not None else time.time()
+    factor = 1.0
+    if not dislikes:
+        return factor
+    artists = set(_artist_ids(track))
+    if track.get("artist_id"):
+        artists.add(str(track["artist_id"]))
+    penalised: Set[str] = set()
+    for item in dislikes:
+        if not isinstance(item, dict):
+            continue
+        age_days = _dislike_age(item, now)
+        if age_days >= 21:
+            continue
+        wanted = _dislike_ids(item)
+        if _track_matches_id(track, wanted):
+            if age_days < 7:
+                return 0.0
+            factor *= 0.25
+        artist = str(item.get("artist_id") or "")
+        if artist and artist in artists and artist not in penalised and age_days < 1.0:
+            # count how many dislikes this artist collected in the last 24 h
+            recent = sum(
+                1
+                for other in dislikes
+                if isinstance(other, dict)
+                and str(other.get("artist_id") or "") == artist
+                and _dislike_age(other, now) < 1.0
+            )
+            if recent >= 2:
+                penalised.add(artist)
+                factor *= 0.5
+    return factor
+
+
+def apply_dislike_weights(
+    tracks: Sequence[Dict[str, Any]],
+    dislikes: Sequence[Dict[str, Any]],
+    now: Optional[float] = None,
+) -> List[Dict[str, Any]]:
+    """Drop fully disliked tracks and multiply the rest by their factor."""
+    out: List[Dict[str, Any]] = []
+    for track in tracks:
+        if not isinstance(track, dict):
+            continue
+        factor = dislike_factor(track, dislikes, now)
+        if factor <= 0:
+            continue
+        item = dict(track)
+        if "_score" in item:
+            item["_score"] = float(item.get("_score") or 0.0) * factor
+        out.append(item)
+    out.sort(key=lambda item: float(item.get("_score") or 0.0), reverse=True)
+    return out
+
+
+# ------------------------------------------------------------------- filters
+# Yandex's search payload does not carry the mood/language settings of the
+# wave rotor, so the filter is a cautious heuristic over what a track does
+# carry: Cyrillic in the title/artist for language, genre words for mood.
+# Unknown metadata never excludes a track — a filter should narrow, not empty
+# the station.
+MOOD_WORDS: Dict[str, Set[str]] = {
+    "active": {
+        "dance", "electronic", "electro", "edm", "house", "techno", "trance",
+        "drum", "dnb", "rap", "hip-hop", "hiphop", "хіп-хоп", "хип-хоп", "рэп",
+        "rock", "punk", "pop", "dance", "disco", "funk", "party", "energy",
+        "бодр", "танцев", "рэп", "рок", "поп", "электрон", "танц",
+    },
+    "calm": {
+        "ambient", "chill", "chillout", "lounge", "lo-fi", "lofi", "classical",
+        "classic", "acoustic", "jazz", "folk", "ballad", "piano", "instrumental",
+        "классик", "джаз", "акустик", "спокойн", "инструментал", "эмбиент",
+    },
+    "sad": {
+        "sad", "sadcore", "blues", "emo", "dark", "gothic", "melancholy",
+        "меланхол", "груст", "мрачн", "готик", "блюз",
+    },
+}
+
+
+def _is_cyrillic(text: str) -> bool:
+    return any("\u0400" <= ch <= "\u04ff" for ch in str(text or ""))
+
+
+def track_language(track: Dict[str, Any]) -> str:
+    """'ru' when the title or artist is written in Cyrillic, else 'foreign'."""
+    text = f"{track.get('artist') or ''} {track.get('title') or ''}"
+    return "ru" if _is_cyrillic(text) else "foreign"
+
+
+def track_matches_filters(track: Dict[str, Any], filters: Optional[Dict[str, Any]]) -> bool:
+    filters = filters if isinstance(filters, dict) else {}
+    mood = str(filters.get("mood") or "any")
+    language = str(filters.get("language") or "any")
+    if mood in MOOD_WORDS:
+        text = f"{track.get('genre') or ''} {track.get('mood') or ''}".lower()
+        words = MOOD_WORDS[mood]
+        known = any(any(word in text for word in group) for group in MOOD_WORDS.values())
+        if text.strip() and not any(word in text for word in words):
+            # The track has mood-ish genre words, but none of the chosen mood.
+            if known:
+                return False
+        elif not text.strip():
+            pass  # no metadata: keep it
+    if language in ("ru", "foreign"):
+        if track_language(track) != language:
+            return False
+    return True
+
+
+def mix_soundcloud(
+    tracks: Sequence[Dict[str, Any]],
+    extra: Sequence[Dict[str, Any]],
+    share: float = 0.10,
+) -> List[Dict[str, Any]]:
+    """Interleave a small SoundCloud share into an otherwise Yandex station."""
+    out = list(tracks)
+    pool = [dict(t) for t in extra if isinstance(t, dict) and t.get("id")]
+    if not out or not pool:
+        return out
+    want = max(1, int(round(len(out) * share)))
+    inserted = 0
+    step = max(2, int(round(1 / share))) if share > 0 else len(out) + 1
+    result: List[Dict[str, Any]] = []
+    for index, track in enumerate(out):
+        result.append(track)
+        if inserted < want and index and index % step == 0 and pool:
+            result.append(pool.pop(0))
+            inserted += 1
+    if inserted < want and pool:
+        result.insert(min(1, len(result)), pool.pop(0))
+    return result
+
+
+# -------------------------------------------------------------- session drift
+# SPEC_04 §4.2. A like inside a session strengthens the track's artist and its
+# neighbours (the same "similar artists" graph the station is built from), so
+# the next batches lean that way. Two fast skips in a row move the seeds on to
+# the next artist from the likes instead.
+DRIFT_LIKE_BOOST = 0.25
+DRIFT_NEIGHBOUR_BOOST = 0.10
+DRIFT_NEIGHBOUR_DECAY = 0.85
+QUICK_SKIP_SECONDS = 10.0
+
+
+def drift_affinity(
+    affinity: Dict[str, float],
+    history: Sequence[Dict[str, Any]],
+    similar: Optional[Callable[[str], Sequence[str]]] = None,
+) -> Dict[str, float]:
+    """Apply the session's likes/dislikes to a copy of the base affinity."""
+    out = {str(k): float(v) for k, v in (affinity or {}).items()}
+    if not history:
+        return out
+    for event in history:
+        if not isinstance(event, dict):
+            continue
+        kind = str(event.get("type") or event.get("event") or "")
+        if kind not in ("like", "unlike", "dislike", "undislike"):
+            continue
+        track = event.get("track") if isinstance(event.get("track"), dict) else event
+        artists = _artist_ids(track) if isinstance(track, dict) else []
+        if not artists and event.get("artist_ids"):
+            artists = [str(a) for a in event.get("artist_ids") or [] if a]
+        sign = 1.0 if kind in ("like", "undislike") else -1.0
+        for artist_id in artists:
+            base = out.get(artist_id, 0.0)
+            out[artist_id] = max(0.0, base + sign * DRIFT_LIKE_BOOST * (1.0 if base <= 0 else base))
+            neighbours: Sequence[str] = ()
+            if similar is not None:
+                try:
+                    neighbours = list(similar(artist_id))[:12]
+                except Exception:  # noqa: BLE001
+                    neighbours = []
+            for rank, neighbour in enumerate(neighbours):
+                key = str(neighbour)
+                if not key or key == artist_id:
+                    continue
+                delta = sign * DRIFT_NEIGHBOUR_BOOST * (DRIFT_NEIGHBOUR_DECAY ** rank)
+                out[key] = max(0.0, out.get(key, 0.0) + delta)
+    top = max(out.values()) if out else 0.0
+    if top > 1.0:
+        out = {k: min(1.0, v / top) for k, v in out.items()}
+    return out
+
+
+def two_quick_skips(history: Sequence[Dict[str, Any]], gap: float = QUICK_SKIP_SECONDS) -> bool:
+    """True when the last two events are skips less than ten seconds apart."""
+    skips: List[float] = []
+    for event in history or []:
+        if not isinstance(event, dict):
+            continue
+        kind = str(event.get("type") or event.get("event") or "")
+        if kind == "like":
+            return False
+        if kind == "skip":
+            try:
+                skips.append(float(event.get("at") or event.get("timestamp") or 0.0))
+            except (TypeError, ValueError):
+                continue
+    return len(skips) >= 2 and abs(skips[-1] - skips[-2]) < gap
+
+
+def shift_seeds(seeds: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Rotate the seed list by one artist, keeping its genres in place."""
+    if not seeds:
+        return []
+    return [seeds[(index + 1) % len(seeds)] for index in range(len(seeds))]

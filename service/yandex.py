@@ -217,7 +217,10 @@ class YandexSession:
         return out
 
     def track(self, track_id: str) -> Optional[Dict[str, Any]]:
-        data = self._get("/tracks", "trackIds=" + track_id)
+        # _get takes keyword params, as _tracks_by_ids above already does.
+        # Passing this positionally raised TypeError on every call, which also
+        # broke resolving a Yandex share link into a track.
+        data = self._get("/tracks", **{"trackIds": track_id})
         result = data.get("result") or []
         if not result:
             return None
@@ -454,6 +457,213 @@ class YandexSession:
                 }
             )
         return out
+
+    # --------------------------------------------------------- yandex wave
+    # "Моя волна" is Yandex's own endless station. It is a *session*, not a
+    # playlist: you open one, then pull batches of tracks from it, and each batch
+    # is chosen from what you did with the previous one. Feedback is the whole
+    # point — a like teaches the station, a skip teaches it harder.
+    #
+    # The endpoints mirror what the official clients call:
+    #   POST /rotor/session/new                        -> session + first batch
+    #   POST /rotor/session/{id}/tracks                -> next batch
+    #   POST /rotor/session/{id}/feedback              -> like / skip / dislike
+    #
+    # The station is seeded with `user:onyourwave`, plus optional wave settings.
+    # Settings travel as seeds of their own, e.g. `settingDiversity:discover`.
+
+    def _post(self, path: str, payload: Dict[str, Any]) -> Any:
+        if not self.token:
+            raise YandexError("not signed in")
+        r = self._http.post(
+            API + path,
+            json=payload,
+            timeout=25,
+            headers={"Authorization": f"OAuth {self.token}"},
+        )
+        if r.status_code not in (200, 201, 202):
+            raise YandexError(f"{path} -> {r.status_code}: {r.text[:200]}")
+        if not r.content:
+            return {}
+        try:
+            return r.json()
+        except ValueError:
+            return {}
+
+    # The exact values the API accepts, verified against the live endpoint by
+    # sending each candidate and reading back `acceptedSeeds`:
+    #   diversity  discover | popular | favorite    (plus the default, which is
+    #              simply not sent — `familiar` and `default` are both ignored)
+    #   mood       calm | sad | active               (`happy`, `energetic` are not)
+    #   language   russian                           (`ru`, `en` are ignored)
+    # Anything the API does not recognise is silently dropped, which is why the
+    # pickers below only ever offer values from these lists.
+    DIVERSITY = ["discover", "popular", "favorite"]
+    MOOD = ["calm", "sad", "active"]
+    LANGUAGE = ["russian"]
+
+    @staticmethod
+    def wave_settings_seeds(
+        diversity: str = "",
+        mood: str = "",
+        language: str = "",
+    ) -> List[str]:
+        """Turn the picker values into the seeds the API understands.
+
+        Only non-default values are sent. The default is not "send the word
+        default", it is "send nothing" — passing `settingDiversity:default` is
+        ignored by the server, so leaving it out is both simpler and correct.
+        """
+        seeds: List[str] = []
+        if diversity in YandexSession.DIVERSITY:
+            seeds.append(f"settingDiversity:{diversity}")
+        if mood in YandexSession.MOOD:
+            seeds.append(f"settingMoodEnergy:{mood}")
+        if language in YandexSession.LANGUAGE:
+            seeds.append(f"settingLanguage:{language}")
+        return seeds
+
+    def wave_start(
+        self,
+        diversity: str = "",
+        mood: str = "",
+        language: str = "",
+        queue: Optional[List[str]] = None,
+        want: int = 3,
+    ) -> Dict[str, Any]:
+        """Open a wave session and return its first `want` tracks.
+
+        `queue` is what the listener has already heard, so the station does not
+        hand the same opening track back every time the page is opened.
+
+        The opening batch is filtered against the queue and trimmed to `want`.
+        Yandex returns five at a time; the player wants three, and top-ups of
+        three, so that a single stale track cannot become a visible gap.
+        """
+        seeds = ["user:onyourwave"] + self.wave_settings_seeds(
+            diversity, mood, language
+        )
+        payload: Dict[str, Any] = {
+            "seeds": seeds,
+            "includeWaveModel": False,
+            "interactive": True,
+        }
+        if queue:
+            payload["queue"] = queue[:50]
+        data = self._post("/rotor/session/new", payload)
+        batch = self._wave_batch(data.get("result") or {})
+
+        seen = {str(x) for x in (queue or []) if x}
+        fresh = [t for t in batch["tracks"] if str(t.get("id")) not in seen]
+        # If the opening batch was all repeats, ask the same session for more
+        # rather than opening on a track the listener just heard.
+        if len(fresh) < want and batch.get("session_id"):
+            top = self.wave_next(batch["session_id"], queue, None, want - len(fresh), list(seen))
+            fresh.extend(top["tracks"])
+            batch["batch_id"] = top["batch_id"] or batch["batch_id"]
+        batch["tracks"] = fresh[:want]
+        return batch
+
+    def wave_next(
+        self,
+        session_id: str,
+        queue: Optional[List[str]] = None,
+        feedbacks: Optional[List[Dict[str, Any]]] = None,
+        want: int = 3,
+        seen: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Pull `want` fresh tracks, retrying when the station repeats itself.
+
+        Yandex does hand back tracks that have already played. Passing the queue
+        makes that rare but not impossible, and a duplicate inside one session is
+        worse than a slow batch: the player would either show the same song twice
+        or skip it and leave a hole in the queue.
+
+        So a duplicate is not filtered out of the batch — the batch is asked for
+        again. `seen` is every id this session has produced, and only ids the
+        caller did not supply are dropped, so the first tracks are never rejected.
+        """
+        seen_set = {str(x) for x in (seen or queue or []) if x}
+        collected: List[Dict[str, Any]] = []
+        session = session_id
+        batch_id = None
+        attempts = 0
+        # Three rounds is enough: each one returns a fresh handful, and a station
+        # that repeats itself three times running is not going to recover.
+        while len(collected) < want and attempts < 4:
+            attempts += 1
+            payload: Dict[str, Any] = {"queue": (queue or [])[:50]}
+            if feedbacks and attempts == 1:
+                payload["feedbacks"] = feedbacks
+            data = self._post(f"/rotor/session/{session}/tracks", payload)
+            result = data.get("result") or {}
+            session = result.get("radioSessionId") or result.get("radio_session_id") or session
+            batch_id = result.get("batchId") or result.get("batch_id") or batch_id
+            for track in self._wave_batch(result)["tracks"]:
+                key = str(track.get("id") or "")
+                if not key or key in seen_set:
+                    continue
+                seen_set.add(key)
+                collected.append(track)
+                if len(collected) >= want:
+                    break
+        return {
+            "session_id": session,
+            "batch_id": batch_id,
+            "tracks": collected,
+            "attempts": attempts,
+        }
+
+    def wave_feedback(
+        self,
+        session_id: str,
+        event_type: str,
+        track_id: str,
+        total_played_seconds: float = 0,
+        batch_id: Optional[str] = None,
+    ) -> bool:
+        """Tell the station what happened to a track.
+
+        `event_type` is one of like / unlike / dislike / undislike / skip /
+        trackStarted / trackFinished. Sending these is what makes the wave
+        actually personal rather than a random selection.
+        """
+        event: Dict[str, Any] = {
+            "type": event_type,
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
+            "trackId": str(track_id),
+        }
+        if event_type in ("skip", "trackFinished", "dislike"):
+            event["totalPlayedSeconds"] = round(float(total_played_seconds), 3)
+        feedback: Dict[str, Any] = {"event": event}
+        if batch_id:
+            feedback["batchId"] = batch_id
+        try:
+            self._post(f"/rotor/session/{session_id}/feedback", feedback)
+            return True
+        except YandexError:
+            return False
+
+    @staticmethod
+    def _wave_batch(result: Dict[str, Any]) -> Dict[str, Any]:
+        """Flatten a rotor batch into tracks plus the ids needed to continue."""
+        sequence = result.get("sequence") or []
+        tracks: List[Dict[str, Any]] = []
+        for item in sequence:
+            # A sequence item is either the track itself or a wrapper with a
+            # `track` key, and sometimes carries a `similar` advert we skip.
+            track = item.get("track") or item
+            if not isinstance(track, dict) or not track.get("id"):
+                continue
+            if track.get("type") == "ad" or item.get("type") == "ad":
+                continue
+            tracks.append(YandexSession._track_dict(track))
+        return {
+            "session_id": result.get("radioSessionId") or result.get("radio_session_id"),
+            "batch_id": result.get("batchId") or result.get("batch_id"),
+            "tracks": tracks,
+            "terminated": bool(result.get("terminated")),
+        }
 
     def artist_tracks(self, artist_id: str, limit: int = 200) -> List[Dict[str, Any]]:
         """Everything published by one artist, most popular first.

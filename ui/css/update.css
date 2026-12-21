@@ -19,12 +19,43 @@
   background: color-mix(in srgb, var(--bg) 72%, transparent);
   backdrop-filter: blur(22px) saturate(120%);
   -webkit-backdrop-filter: blur(22px) saturate(120%);
-  animation: veil-in 260ms var(--ease) both;
+  /* The veil used to snap on and vanish. It now arrives and leaves through the
+     same curve, driven by the class the script toggles, so removing `hidden`
+     only starts the transition rather than revealing an opaque panel. */
+  opacity: 0;
+  transition:
+    opacity 420ms var(--ease),
+    backdrop-filter 420ms var(--ease),
+    -webkit-backdrop-filter 420ms var(--ease);
 }
 
-@keyframes veil-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+.updateveil[hidden] {
+  display: grid;      /* keep the box so the fade-out can run */
+  pointer-events: none;
+  visibility: hidden;
+  /* Hidden also means unblurred: a blur left on the backdrop would keep
+     smearing the player after the veil is gone. */
+  backdrop-filter: blur(0px) saturate(100%);
+  -webkit-backdrop-filter: blur(0px) saturate(100%);
+  transition:
+    opacity 360ms var(--ease),
+    backdrop-filter 360ms var(--ease),
+    -webkit-backdrop-filter 360ms var(--ease),
+    visibility 0s linear 360ms;
+}
+
+/* The blur grows out of the centre as the veil fades in: the card is the only
+   thing that starts sharp, the window behind it comes into focus around it. */
+.updateveil.is-visible {
+  opacity: 1;
+  visibility: visible;
+  backdrop-filter: blur(22px) saturate(120%);
+  -webkit-backdrop-filter: blur(22px) saturate(120%);
+  transition:
+    opacity 420ms var(--ease),
+    backdrop-filter 420ms var(--ease),
+    -webkit-backdrop-filter 420ms var(--ease),
+    visibility 0s;
 }
 
 /* When the veil is up, the rest of the window recedes instead of competing

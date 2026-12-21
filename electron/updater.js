@@ -60,7 +60,11 @@ function initAutoUpdate({ onStatus }) {
     // A token is only needed for a private repository; a public one needs none.
     applyUpdateToken();
 
-    updater.autoDownload = true;
+    // The brief: an update must not arrive unannounced. The main process only
+    // discovers it and raises a small notice with an "Обновить" button; the
+    // download starts when the listener asks for it, and the player keeps
+    // playing until then.
+    updater.autoDownload = false;
     // The installer must not start on its own: the player shows its own
     // progress and decides when to hand over. Quitting mid-track to a bare
     // NSIS window is exactly what this rewrite avoids.
@@ -182,6 +186,29 @@ function consumeInstallMarker() {
   }
 }
 
+/**
+ * Start downloading the update the last check found.
+ *
+ * Nothing downloads until this is called, which is what makes the notice in
+ * the player a real choice rather than a progress bar that appears on its own.
+ */
+async function downloadUpdate() {
+  if (!updater) return { ok: false, status };
+  // Only meaningful once a version has actually been offered.
+  if (status.state !== 'available' && status.state !== 'ready') {
+    return { ok: false, status };
+  }
+  if (status.state === 'ready') return { ok: true, status };
+  try {
+    setStatus({ state: 'downloading', percent: 0, version: status.version });
+    await updater.downloadUpdate();
+    return { ok: true, status };
+  } catch (error) {
+    setStatus({ state: 'error', message: String(error?.message || error).slice(0, 200) });
+    return { ok: false, status };
+  }
+}
+
 function getStatus() {
   return status;
 }
@@ -189,6 +216,7 @@ function getStatus() {
 module.exports = {
   initAutoUpdate,
   check,
+  downloadUpdate,
   quitAndInstall,
   getStatus,
   consumeInstallMarker,

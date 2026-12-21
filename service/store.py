@@ -11,9 +11,11 @@ from __future__ import annotations
 import base64
 import ctypes
 import json
+import math
 import os
 import secrets
 import threading
+import time
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -28,6 +30,21 @@ def data_dir() -> Path:
     return path
 
 
+def normalise_like(track: Dict[str, Any]) -> Dict[str, Any]:
+    """Copy a liked track; only a literal True keeps the Yandex-import mark.
+
+    Records written before the flag existed simply have no key and therefore
+    read as ordinary likes. Anything else (false, a string, a missing key) is
+    stored without the key, which is how a manual like clears the mark.
+    """
+    entry = dict(track)
+    if entry.get("imported_from_yandex") is True:
+        entry["imported_from_yandex"] = True
+    else:
+        entry.pop("imported_from_yandex", None)
+    return entry
+
+
 def cache_dir() -> Path:
     path = data_dir() / "cache"
     path.mkdir(parents=True, exist_ok=True)
@@ -38,6 +55,49 @@ def cover_dir() -> Path:
     path = data_dir() / "covers"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+# --------------------------------------------------------------------------
+# Listening history (SPEC_05 §4)
+# --------------------------------------------------------------------------
+# %APPDATA%\Aurora\history.json holds the last 5000 plays. It is a plain
+# {"list": [...]} object so a human can open it, and each record is written by
+# the /api/history/add route; the shape lives in SPEC_05 §7.
+HISTORY_LIMIT = 5000
+
+
+def history_path() -> Path:
+    return data_dir() / "history.json"
+
+
+def history_load() -> List[Dict[str, Any]]:
+    path = history_path()
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except Exception:  # noqa: BLE001 - a broken file must not break playback
+        return []
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict):
+        items = data.get("list", [])
+    else:
+        items = []
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, dict)]
+
+
+def history_save(items: List[Dict[str, Any]]) -> None:
+    path = history_path()
+    keep = items[-HISTORY_LIMIT:] if len(items) > HISTORY_LIMIT else items
+    try:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"list": keep}, ensure_ascii=False), "utf-8")
+        tmp.replace(path)
+    except Exception:  # noqa: BLE001 - history is a nicety, not a dependency
+        pass
 
 
 # --------------------------------------------------------------------------
@@ -114,15 +174,30 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "lyricsAuto": True,
     "scUser": "",
     "ytEnabled": True,
-    # Edge visualizer. Saved here or the choice is lost on every restart,
-    # because save_settings silently drops keys it does not know.
+    # Visualizer. Saved here or the choice is lost on every restart, because
+    # save_settings silently drops keys it does not know.
     "vizEnabled": True,
     "vizColor": "accent",        # accent | warm | cool | mono | custom
     "vizCustom": "#e0a45e",
-    "vizIntensity": 1,
-    "vizMode": "bars",           # bars | center | fade
+    "vizIntensity": 1,           # 0..2, reaction to the music
+    "vizOpacity": 1,             # 0..1
+    "vizFill": True,             # wave filled back to the edge, or line only
+    "vizType": "edges",          # mini (player) | edges | center
+    "vizLook": "bars",           # bars | wave | layered
+    "vizLayout": "single",       # center only: single | multi
+    "vizSides": ["left", "right"],
+    "vizEdgeWidth": 10,          # percent of the short side
+    "vizCenterSize": 42,         # percent of the short side
+    # The player type has two independent places: the mini-player strip and the
+    # full-player artwork.
+    "vizPlayerMini": True,
+    "vizPlayerCover": False,
     # Discord rich presence.
     "discordEnabled": True,
+    # SPEC_04: taste onboarding. 0 means the wizard has never been finished on
+    # this machine; it is raised only when the backend saved the chosen seeds,
+    # so localStorage alone can never mark onboarding as done.
+    "onboardingVersion": 0,
 }
 
 
@@ -195,6 +270,11 @@ class Store:
     # ---------------------------------------------------------------- likes
     # Tracks liked inside Aurora live here, on this machine only, so they
     # survive a restart even when they are not in the Yandex account.
+    #
+    # SPEC_05 extra: a track that arrived from the Yandex account carries
+    # `imported_from_yandex: True`, so the sources panel can drop exactly those
+    # again. Old records have no flag at all and count as manual likes, which
+    # keeps the reader and every existing client unchanged.
     def read_likes(self) -> List[Dict[str, Any]]:
         with self._lock:
             if not self._likes_path.exists():
@@ -202,18 +282,180 @@ class Store:
             try:
                 payload = json.loads(self._likes_path.read_text("utf-8"))
                 tracks = payload.get("tracks")
-                return tracks if isinstance(tracks, list) else []
+                if not isinstance(tracks, list):
+                    return []
+                return [normalise_like(t) for t in tracks if isinstance(t, dict)]
             except Exception:  # noqa: BLE001
                 return []
 
     def write_likes(self, tracks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         with self._lock:
+            tracks = [normalise_like(t) for t in tracks if isinstance(t, dict)]
             tmp = self._likes_path.with_suffix(".tmp")
             tmp.write_text(
                 json.dumps({"tracks": tracks}, ensure_ascii=False, indent=2), "utf-8"
             )
             tmp.replace(self._likes_path)
             return tracks
+
+    def clear_imported_likes(self) -> Dict[str, Any]:
+        """Drop only the tracks that came from the Yandex account."""
+        with self._lock:
+            tracks = self.read_likes()
+            kept = [t for t in tracks if not t.get("imported_from_yandex")]
+            removed = len(tracks) - len(kept)
+            if removed:
+                self.write_likes(kept)
+            return {"ok": True, "removed": removed, "left": len(kept)}
+
+    # ------------------------------------------------------------- onboarding
+    # SPEC_04 §5.4: the artists the listener picked at first launch live in
+    # their own file next to settings.json. The format is a list of
+    # {"id": "..."} objects (ids or names as the search endpoint returned
+    # them) plus a timestamp; unknown keys are kept when the file is rewritten.
+    def read_taste_seeds(self) -> Dict[str, Any]:
+        with self._lock:
+            path = data_dir() / "taste_seeds.json"
+            if not path.exists():
+                return {"artists": [], "timestamp": 0}
+            try:
+                payload = json.loads(path.read_text("utf-8"))
+            except Exception:  # noqa: BLE001
+                return {"artists": [], "timestamp": 0}
+            if not isinstance(payload, dict):
+                return {"artists": [], "timestamp": 0}
+            artists = payload.get("artists")
+            if not isinstance(artists, list):
+                artists = []
+            cleaned: List[Dict[str, Any]] = []
+            for item in artists:
+                if isinstance(item, dict) and item.get("id"):
+                    entry = dict(item)
+                    entry["id"] = str(entry["id"])
+                    cleaned.append(entry)
+                elif isinstance(item, (str, int)) and str(item).strip():
+                    cleaned.append({"id": str(item).strip()})
+            payload["artists"] = cleaned
+            payload.setdefault("timestamp", 0)
+            return payload
+
+    def write_taste_seeds(self, seeds: Dict[str, Any]) -> Dict[str, Any]:
+        """Persist the chosen seeds; returns the stored payload."""
+        artists = seeds.get("artists") if isinstance(seeds, dict) else None
+        cleaned: List[Dict[str, Any]] = []
+        for item in artists or []:
+            if isinstance(item, dict) and item.get("id"):
+                entry = dict(item)
+                entry["id"] = str(entry["id"])
+                if entry.get("name"):
+                    entry["name"] = str(entry["name"])
+                cleaned.append(entry)
+            elif isinstance(item, (str, int)) and str(item).strip():
+                cleaned.append({"id": str(item).strip()})
+        payload = dict(seeds) if isinstance(seeds, dict) else {}
+        payload["artists"] = cleaned
+        try:
+            payload["timestamp"] = int(seeds.get("timestamp") or time.time())
+        except (TypeError, ValueError):
+            payload["timestamp"] = int(time.time())
+        payload.setdefault("genres", [])
+        with self._lock:
+            path = data_dir() / "taste_seeds.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), "utf-8")
+            tmp.replace(path)
+        return payload
+
+    # --------------------------------------------------------------- dislikes
+    # A dislike lives for 21 days: full weight (the track is never offered) for
+    # the first 7, then a weakening penalty until it expires. `daysLeft` is
+    # recomputed on every read from the stored UNIX timestamp.
+    DISLIKE_DAYS = 21
+    DISLIKE_FULL_DAYS = 7
+
+    @classmethod
+    def dislike_days_left(cls, item: Dict[str, Any], now: Optional[float] = None) -> int:
+        now = now if now is not None else time.time()
+        try:
+            stamp = float(item.get("timestamp") or 0)
+        except (TypeError, ValueError):
+            stamp = 0.0
+        age_days = max(0.0, (now - stamp) / 86400.0)
+        return max(0, int(math.ceil(cls.DISLIKE_DAYS - age_days)))
+
+    def read_dislikes(self) -> List[Dict[str, Any]]:
+        """Active dislikes, newest first; expired entries are dropped."""
+        with self._lock:
+            path = data_dir() / "dislikes.json"
+            if not path.exists():
+                return []
+            try:
+                raw = json.loads(path.read_text("utf-8"))
+            except Exception:  # noqa: BLE001
+                return []
+            items = raw.get("list") if isinstance(raw, dict) else raw
+            if not isinstance(items, list):
+                return []
+            now = time.time()
+            out: List[Dict[str, Any]] = []
+            for item in items:
+                if not isinstance(item, dict) or not item.get("track_id"):
+                    continue
+                try:
+                    stamp = float(item.get("timestamp") or 0)
+                except (TypeError, ValueError):
+                    stamp = 0.0
+                age_days = (now - stamp) / 86400.0
+                if age_days >= self.DISLIKE_DAYS:
+                    continue
+                entry = dict(item)
+                entry["track_id"] = str(entry["track_id"])
+                entry["artist_id"] = str(entry.get("artist_id") or "")
+                entry["timestamp"] = int(stamp) if float(stamp).is_integer() else stamp
+                entry["daysLeft"] = self.dislike_days_left(entry, now)
+                # 1.0 while the ban is absolute, then linearly down to 0.25.
+                expired_full = max(0.0, age_days - self.DISLIKE_FULL_DAYS)
+                entry["weight"] = 0.0 if age_days < self.DISLIKE_FULL_DAYS else max(
+                    0.25, 1.0 - expired_full / (self.DISLIKE_DAYS - self.DISLIKE_FULL_DAYS) * 0.75
+                )
+                out.append(entry)
+            return out
+
+    def add_dislike(self, track_id: str, artist_id: str = "") -> Dict[str, Any]:
+        """Record one dislike; the same track is not added twice."""
+        track_id = str(track_id or "").strip()
+        if not track_id:
+            raise ValueError("track_id required")
+        with self._lock:
+            items = self.read_dislikes()
+            # read_dislikes already strings ids and decimal-normalises stamps.
+            items = [
+                {k: v for k, v in item.items() if k not in ("daysLeft", "weight")}
+                for item in items
+            ]
+            if not any(str(x.get("track_id")) == track_id for x in items):
+                items.append(
+                    {
+                        "track_id": track_id,
+                        "artist_id": str(artist_id or ""),
+                        "timestamp": time.time(),
+                    }
+                )
+            path = data_dir() / "dislikes.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"list": items}, ensure_ascii=False, indent=2), "utf-8")
+            tmp.replace(path)
+            return {"ok": True}
+
+    def clear_dislikes(self) -> Dict[str, Any]:
+        with self._lock:
+            path = data_dir() / "dislikes.json"
+            try:
+                if path.exists():
+                    path.unlink()
+            except Exception:  # noqa: BLE001
+                pass
+            return {"ok": True}
 
     @staticmethod
     def new_id() -> str:

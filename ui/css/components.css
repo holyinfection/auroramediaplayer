@@ -121,7 +121,10 @@
   display: flex;
   align-items: center;
   gap: var(--s-10);
-  padding: 0 var(--s-14);
+  /* `--s-14` does not exist in the token scale, and an invalid value in a
+     shorthand silently drops the whole declaration — which is why the
+     magnifier sat flush against the edge. 16px is the nearest real step. */
+  padding: 0 var(--s-16);
   height: 46px;
   border-radius: var(--r-10);
   border: 1px solid var(--line);
@@ -130,10 +133,112 @@
   transition: border-color var(--dur-2) var(--ease);
 }
 .searchbar:focus-within { border-color: var(--line-strong); }
-.searchbar__icon { width: 17px; height: 17px; color: var(--ink-3); flex: none; }
+.searchbar__icon {
+  width: 17px;
+  height: 17px;
+  color: var(--ink-3);
+  flex: none;
+  /* The glyph is centred in its own box so it does not drift when the field
+     height changes between skins. */
+  display: grid;
+  place-items: center;
+}
 .searchbar__icon svg { width: 100%; height: 100%; }
 .searchbar input { flex: 1; background: none; border: 0; outline: none; font-size: var(--t-14); }
 .searchbar input::placeholder { color: var(--ink-3); }
+/* The Enter pill is gone: it told people the one thing they already do in a
+   search field. The space it took now belongs to the text. */
+
+/* --------------------------------------------------------- search sources
+   The source switcher used to be three words. The marks are the real brand
+   artwork already shipped in ui/img, drawn white and tinted by the button. */
+.searchsources {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-4);
+  border-radius: var(--r-12);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.searchsources__btn {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-8);
+  background: transparent;
+  cursor: pointer;
+  opacity: 0.5;
+  transition: opacity var(--dur-2) var(--ease), background var(--dur-2) var(--ease);
+}
+.searchsources__btn img { width: 17px; height: 17px; display: block; }
+.searchsources__btn:hover { opacity: 0.8; }
+.searchsources__btn.is-active {
+  opacity: 1;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.searchsources__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The empty state used to be a bordered box with a grey sentence in it, which
+   read as an error message. It is now plain centred copy with the mark above
+   it: no border, no fill, nothing to look like a container that failed. */
+.search-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-10);
+  padding: var(--s-40) var(--s-20);
+  text-align: center;
+  color: var(--ink-3);
+}
+.search-empty__icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: color-mix(in srgb, var(--ink) 26%, transparent);
+}
+.search-empty__icon svg { width: 100%; height: 100%; }
+.search-empty__title {
+  font-size: var(--t-14);
+  color: var(--ink-2);
+}
+.search-empty__text {
+  max-width: 46ch;
+  font-size: var(--t-12);
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+/* Suggestions give the empty tab something to do. They run the same search a
+   typed query would, so they are shortcuts, not decoration. */
+.search-empty__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-8);
+  margin-top: var(--s-6);
+  max-width: 52ch;
+}
+.search-empty__chips .chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  color: var(--ink-2);
+  font-size: var(--t-12);
+  cursor: pointer;
+  transition:
+    color var(--dur-2) var(--ease),
+    border-color var(--dur-2) var(--ease),
+    background var(--dur-2) var(--ease);
+}
+.search-empty__chips .chip:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+}
 
 /* ------------------------------------------------------------- track card */
 .track {
@@ -222,6 +327,42 @@
   background: var(--surface-3);
 }
 .row__cover img { width: 100%; height: 100%; object-fit: cover; }
+
+/* A cover that failed to load used to leave the browser's own torn-image glyph
+   in the middle of the row, which reads as a rendering bug rather than a
+   missing picture. Every cover container is [data-cover]; the script marks the
+   ones whose image failed and the drawn fallback takes over. */
+[data-cover] { position: relative; overflow: hidden; }
+[data-cover]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 120% at 30% 18%, rgba(255, 255, 255, 0.08), transparent 62%),
+    var(--surface-3, #1a1a1c);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease);
+}
+/* The note is an inline SVG, so it inherits the text colour and needs no file. */
+[data-cover]::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40%;
+  height: 40%;
+  transform: translate(-50%, -50%) scale(0.86);
+  background: color-mix(in srgb, var(--ink) 30%, transparent);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease);
+  -webkit-mask: var(--cover-glyph) center / contain no-repeat;
+  mask: var(--cover-glyph) center / contain no-repeat;
+  --cover-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 17.5V6.2l8-1.7v11'/%3E%3Ccircle cx='6.8' cy='17.6' r='2.4'/%3E%3Ccircle cx='14.8' cy='15.8' r='2.4'/%3E%3C/svg%3E");
+}
+[data-cover].is-broken::before { opacity: 1; }
+[data-cover].is-broken::after { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+/* The broken image itself must stop painting, or it sits on top of the note. */
+[data-cover].is-broken img { opacity: 0; visibility: hidden; }
 .row__play {
   position: absolute; inset: 0;
   display: grid; place-items: center;
@@ -249,10 +390,28 @@
   color: var(--ink-3);
   transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
-.row__add { opacity: 0; }
-.row:hover .row__add { opacity: 1; }
 .row__like svg, .row__menu svg, .row__add svg { width: 15px; height: 15px; }
-.row__like:hover, .row__menu:hover, .row__add:hover { color: var(--ink); background: var(--surface-3); }
+/* SPEC_03 V-10: the "add to playlist" plus is always visible, on a small
+   frosted plate of its own, so it reads over bright wallpapers and the
+   visualizer instead of appearing only on hover. */
+.row__add {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-8);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface-1) 78%, transparent);
+  border: 1px solid var(--line-strong);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0.92;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  transition: opacity var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+}
+.row__add:hover { opacity: 1; background: var(--surface-hover); }
+.row__add svg { width: 14px; height: 14px; }
+.row__like:hover, .row__menu:hover { color: var(--ink); background: var(--surface-3); }
 .row__like.is-on { color: var(--accent); }
 .row__like.is-on svg path { fill: currentColor; }
 
@@ -761,3 +920,53 @@
   animation: shimmer 1.6s linear infinite;
 }
 @keyframes shimmer { to { background-position: -200% 0; } }
+
+
+/* ------------------------------------------------ toasts (SPEC_03 V-11) */
+/* A small stack in the bottom-right corner, above the player band and well
+   away from the settings toggles in the reading column. Both variables carry
+   fallbacks: if a name is missing the whole calc() would drop the stack below
+   the window. The container never eats clicks; each toast opts back in. */
+.toasts {
+  position: fixed;
+  right: var(--s-16, 16px);
+  bottom: calc(var(--player-h, 92px) + var(--s-16, 16px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--s-8, 8px);
+  max-width: 320px;
+  z-index: 60;
+  pointer-events: none;
+}
+.toast { pointer-events: auto; }
+
+
+/* ------------------------------ empty states with an action (SPEC_03 V-13) */
+/* Both the empty playlists screen and the empty search result end in a way
+   out instead of a dead sentence. They share one centred plate: a short line
+   of copy and the actions underneath, never wider than a comfortable read. */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-14, 14px);
+  padding: var(--s-40) var(--s-20);
+  text-align: center;
+}
+.empty-state__text {
+  max-width: 46ch;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-14);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.empty-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-10, 10px);
+}
+.empty-state__actions .btn [data-icon] { width: 16px; height: 16px; }
+.empty-state__actions .btn [data-icon] svg { width: 100%; height: 100%; }

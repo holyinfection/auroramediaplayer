@@ -2,6 +2,7 @@
 
 const paths = {
   disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/>',
+  home: '<path d="M4 10.6 12 4l8 6.6"/><path d="M6.4 9.6V19a1.4 1.4 0 0 0 1.4 1.4h8.4A1.4 1.4 0 0 0 17.6 19V9.6"/><path d="M10 20.4v-4.6h4v4.6"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   heart: '<path d="M12 20s-7.2-4.4-7.2-9.4A4.1 4.1 0 0 1 12 8a4.1 4.1 0 0 1 7.2 2.6C19.2 15.6 12 20 12 20Z"/>',
   list: '<path d="M4 7h16M4 12h16M4 17h10"/>',
@@ -18,6 +19,9 @@ const paths = {
   volume: '<path d="M4 9.5h3L12 5v14L7 14.5H4z" fill="currentColor" stroke="none"/><path d="M16 9a4.2 4.2 0 0 1 0 6"/><path d="M18.6 6.6a7.6 7.6 0 0 1 0 10.8"/>',
   mute: '<path d="M4 9.5h3L12 5v14L7 14.5H4z" fill="currentColor" stroke="none"/><path d="m16 9.5 4.5 5M20.5 9.5l-4.5 5"/>',
   text: '<path d="M5 6h14M5 12h10M5 18h7"/>',
+  edit: '<path d="M4.5 19.5h4L19 9a2.1 2.1 0 0 0-3-3L5.5 16.5l-1 3Z"/><path d="M14.5 7.5l2.8 2.8"/>',
+  // Thumb down: the one-tap "not this" for the Yandex wave strip.
+  thumbDown: '<path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>',
   trash: '<path d="M4.5 7h15M9 7V4.8h6V7M6.5 7l.9 12.2h9.2L17.5 7"/>',
   folder: '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.2l2 2.4h7.8a2 2 0 0 1 2 2v6.6a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/>',
   external: '<path d="M13.5 4.5H20v6.5M20 4.5l-8.4 8.4"/><path d="M18 14v4.2a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 18.2V7.8A1.8 1.8 0 0 1 5.8 6H10"/>',
@@ -33,6 +37,9 @@ const paths = {
 
   // Wave: the continuous radio-style stream.
   wave: '<path d="M3 12h1.6M6.4 8.6v6.8M9.4 5.6v12.8M12.4 8.2v7.6M15.4 6.4v11.2M18.4 9.4v5.2M21.4 11v2"/>',
+  // A note, used where a cover is missing. Two paths so it reads as a note
+  // rather than a blob at 44px.
+  note: '<path d="M9 17.5V6.2l8-1.7v11"/><circle cx="6.8" cy="17.6" r="2.4"/><circle cx="14.8" cy="15.8" r="2.4"/>',
 
   // The bar that opens the full player.
   chevronUp: '<path d="m6 14.5 6-6 6 6"/>',
@@ -66,7 +73,7 @@ export const SOURCE_LABEL = {
 };
 
 /** Brand marks, the real artwork kept in ui/img. */
-export const SOURCE_ICON = {
+const SOURCE_ICON = {
   yandex: 'img/yandex.svg',
   soundcloud: 'img/soundcloud.svg',
   youtube: 'img/youtube.svg',

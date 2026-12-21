@@ -8,6 +8,12 @@
   -webkit-app-region: drag;
   user-select: none;
 }
+/* Stacking order, low to high: wallpaper and the edge visualizer (both
+   fixed, z-index 0), then the whole app shell above them. The titlebar sits
+   on top of everything so the window buttons always take clicks. */
+.titlebar { position: relative; z-index: 40; }
+.edgeviz { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+.view, .shell, .sidebar, .titlebar { position: relative; z-index: 10; }
 /* Sits just right of the wordmark, on the toolbar's left side. */
 .titlebar__nav { display: flex; gap: 2px; margin-left: var(--s-4); -webkit-app-region: no-drag; }
 .titlebar__brand { display: flex; align-items: center; gap: var(--s-8); color: var(--ink-2); }
@@ -178,7 +184,7 @@
 }
 .view {
   padding: var(--s-28) var(--s-40) var(--s-40);
-  max-width: 1120px;
+  max-width: clamp(1120px, 78vw, 1680px);
   margin: 0 auto;
   min-height: 100%;
   display: flex;
@@ -199,6 +205,9 @@
 
 /* player bar */
 .player {
+  /* The mini visualizer strip hugs the bottom of the bar; its height is a
+     variable so the timeline can reserve exactly the same room. */
+  --miniviz-h: clamp(6px, 0.8vh, 9px);
   position: relative;
   display: grid;
   grid-template-columns: minmax(200px, 1fr) minmax(320px, 2fr) minmax(180px, 1fr);
@@ -208,7 +217,7 @@
      much shorter and everything anchored above it stays aligned. */
   height: calc(var(--player-h) - var(--s-12));
   margin: 0 var(--s-12) var(--s-12);
-  padding: 0 var(--s-16);
+  padding: 0 var(--s-16) var(--s-8);
   border: 1px solid var(--line);
   border-radius: var(--r-18);
   background: color-mix(in srgb, var(--surface-1) 88%, transparent);
@@ -274,7 +283,22 @@
   width: 14px; height: 14px;
   color: var(--ink-3);
 }
-.player__source svg { width: 100%; height: 100%; }
+/* The shared .source-mark rule is built for the big service tabs (height 34px,
+   flex: 1), so inside this 14px box the mark kept its own 34px height and spilled
+   out of the row onto the artist line. Pinning both axes here is what keeps it
+   the small badge this bar wants. */
+.player__source .source-mark,
+.player__source .source-mark__mask,
+.player__source svg,
+.player__source img {
+  width: 14px;
+  height: 14px;
+  min-width: 0;
+  max-width: 14px;
+  max-height: 14px;
+  flex: none;
+}
+.player__source .source-mark { border-radius: 3px; }
 
 .player__artist {
   font-size: var(--t-12); color: var(--ink-2);
@@ -321,7 +345,7 @@
   background: var(--accent);
 }
 
-.timeline { display: grid; grid-template-columns: 44px 1fr 44px; gap: var(--s-10); align-items: center; }
+.timeline { display: grid; grid-template-columns: 44px 1fr 44px; gap: var(--s-10); align-items: center; margin-bottom: calc(var(--miniviz-h, 8px) + 6px); }
 .timeline .time { text-align: center; }
 
 /* scale — the signature detail: a clean rail and one amber head */
@@ -525,19 +549,8 @@
 }
 .input:focus { outline: none; border-color: var(--accent); }
 
-/* toasts */
-.toasts {
-  position: fixed;
-  bottom: calc(var(--player-h) + var(--s-14));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s-8);
-  z-index: 80;
-  pointer-events: none;
-}
+/* toasts — the stack itself lives in components.css (bottom-right corner,
+   above the player band, so it never sits on top of a settings toggle). */
 .toast {
   padding: 8px 14px;
   border-radius: var(--r-10);
@@ -547,7 +560,82 @@
   font-size: var(--t-13);
   box-shadow: var(--shadow);
   animation: rise var(--dur-3) var(--ease);
-  max-width: 70vw;
+  max-width: min(320px, 70vw);
 }
 .toast.is-error { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
 .toast.is-ok { border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
+
+/* A toast with a button: the update notice.
+   It sits above the player in the corner rather than in the middle, because it
+   must not interrupt whatever is playing. Unlike a plain toast it stays until
+   it is answered — an update is not a message that should scroll past. */
+.toast--notice {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  max-width: min(420px, 82vw);
+  padding: 11px 12px 11px 14px;
+  border-radius: var(--r-12);
+  background: color-mix(in srgb, var(--surface-3) 96%, transparent);
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+  pointer-events: auto;
+  animation: rise var(--dur-3) var(--ease-spring);
+}
+.toast--notice.is-leaving {
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 200ms var(--ease), transform 200ms var(--ease);
+}
+.toast__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.toast__title {
+  font-size: var(--t-13);
+  font-weight: 600;
+  color: var(--ink);
+}
+.toast__text {
+  font-size: var(--t-12);
+  color: var(--ink-2);
+  line-height: 1.35;
+}
+.toast__action {
+  flex: none;
+  padding: 6px 12px;
+  border-radius: var(--r-8);
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--t-12);
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter var(--dur-2) var(--ease);
+}
+.toast__action:hover { filter: brightness(1.12); }
+.toast__action:disabled { opacity: 0.6; cursor: default; }
+.toast__close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-6);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--t-16);
+  line-height: 1;
+  cursor: pointer;
+}
+.toast__close:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast--notice { animation: none; }
+}

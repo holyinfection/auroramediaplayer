@@ -9,6 +9,7 @@ const { DiscordRpc } = require('./discord');
 const {
   initAutoUpdate,
   check: checkUpdates,
+  downloadUpdate,
   quitAndInstall,
   getStatus: updateStatus,
   consumeInstallMarker,
@@ -31,6 +32,8 @@ const isDev = process.env.AURORA_DEV === '1';
 // otherwise leaves nothing behind to read. It lives in the user's temp
 // folder, keeps only the most recent run, and never blocks start-up.
 const BOOT_LOG = path.join(require('node:os').tmpdir(), 'aurora-boot.log');
+// Named import as well, so path building does not have to repeat the require.
+const os = require('node:os');
 function trace(message) {
   try {
     fs.appendFileSync(BOOT_LOG, `${new Date().toISOString()} ${message}\n`);
@@ -65,12 +68,17 @@ const RESOURCES = app.isPackaged ? process.resourcesPath : path.join(ROOT, 'runt
 
 // ---------------------------------------------------------------- python
 function resolvePython() {
+  // Order matters: the bundled interpreter is what ships with the app, so it
+  // must win over anything installed on the machine. Only after that does a
+  // system python get a chance, which keeps a source checkout runnable.
+  //
+  // No absolute path under a particular user's home belongs in this list: it
+  // would resolve on the author's computer and nowhere else.
   const candidates = [
     process.env.AURORA_PYTHON,
     path.join(RESOURCES, 'python', 'python.exe'),
     path.join(ROOT, 'runtime', 'python', 'python.exe'),
     path.join(ROOT, 'runtime', 'python.exe'),
-    'C:\\Users\\ataraxia\\.dsh\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\python\\python.exe',
     'python',
     'py',
   ].filter(Boolean);
@@ -85,11 +93,17 @@ function resolvePython() {
 }
 
 function resolveFfmpeg() {
+  // Every candidate comes from the app's own location or the environment, so
+  // the same build works on any machine. A hard-coded home directory would
+  // only ever resolve on the machine it was written on.
+  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const candidates = [
     process.env.AURORA_FFMPEG,
     path.join(RESOURCES, 'ffmpeg', 'ffmpeg.exe'),
     path.join(ROOT, 'runtime', 'ffmpeg', 'ffmpeg.exe'),
-    'C:\\Users\\ataraxia\\AppData\\Local\\ffmpeg\\bin\\ffmpeg.exe',
+    // Where the installer downloads it to.
+    path.join(local, 'Aurora', 'ffmpeg', 'ffmpeg.exe'),
+    path.join(local, 'ffmpeg', 'bin', 'ffmpeg.exe'),
   ].filter(Boolean);
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) return candidate;
@@ -108,9 +122,22 @@ function freePort() {
   });
 }
 
+function resolvePythonPackages() {
+  // The interpreter is downloaded by the installer, but the third-party wheels
+  // it needs (yt_dlp for YouTube, requests for the rest) are shipped inside
+  // app.asar.unpacked, because they are small and must not depend on the
+  // network. Python can only import from there if the path is on sys.path.
+  const candidates = [
+    path.join(APP_ROOT, 'vendor', 'python-packages'),
+    path.join(APP_ROOT, 'resources', 'python', 'Lib', 'site-packages'),
+  ];
+  return candidates.filter((candidate) => fs.existsSync(candidate));
+}
+
 function startBackend(port) {
   const python = resolvePython();
   const entry = path.join(APP_ROOT, 'service', 'app.py');
+  const packages = resolvePythonPackages();
   const child = spawn(python, [entry, '--port', String(port)], {
     cwd: APP_ROOT,
     windowsHide: true,
@@ -119,6 +146,9 @@ function startBackend(port) {
       PYTHONIOENCODING: 'utf-8',
       PYTHONUTF8: '1',
       AURORA_ROOT: APP_ROOT,
+      // Third-party packages live beside the app, not beside the interpreter,
+      // so their location has to be handed over explicitly.
+      ...(packages.length ? { PYTHONPATH: packages.join(path.delimiter) } : {}),
       // In a packaged build package.json sits inside app.asar, which Python
       // cannot read, so the version is passed down from here instead.
       AURORA_VERSION: app.getVersion(),
@@ -171,6 +201,12 @@ function createWindow() {
     show: false,
     backgroundColor: '#0d0e10',
     title: 'Aurora',
+    // The installed exe comes from the official Electron archive, so its resource
+    // section carries Electron's atom. That is what the taskbar and the window
+    // switcher draw, and this window has no title bar to imply otherwise. The
+    // icon lives under ui/ because build/ is electron-builder's own folder and
+    // never travels inside app.asar.
+    icon: path.join(APP_ROOT, 'ui', 'img', 'icon.png'),
     autoHideMenuBar: true,
     // No system frame and no overlay: the window is drawn entirely by the
     // app, so there is exactly one set of controls — the app's own.
@@ -279,12 +315,13 @@ ipcMain.handle('app:discord', (_event, payload) => {
 });
 
 // ---------------------------------------------------------------- updates
-ipcMain.handle('app:update', (_event, action) => {
+ipcMain.handle('app:update', async (_event, action) => {
   if (action === 'install') {
     // The renderer paints the "installing" state first and calls this a moment
     // later, so this process is allowed to exit on the spot.
     return { ok: quitAndInstall(), status: updateStatus() };
   }
+  if (action === 'download') return downloadUpdate();
   if (action === 'check') return { ok: true, status: checkUpdates() };
   if (action === 'installed') return { ok: true, ...(consumeInstallMarker() || {}) };
   return { ok: true, status: updateStatus() };

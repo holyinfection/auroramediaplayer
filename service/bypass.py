@@ -28,16 +28,39 @@ from typing import Any, Dict, List, Optional
 LOG = logging.getLogger("aurora.bypass")
 
 # Домены, для которых имеет смысл разрезать рукопожатие.
+#
+# Список сверен с рабочим zapret-конфигом (list-general-user.txt): у
+# SoundCloud трафик идёт не только на soundcloud.com, но и на sndcdn.com
+# (обложки и артиворки), а также на несколько cloudfront-раздач, которые
+# отдают медиа и превью. Без них в плеере грузился звук, но не грузились
+# обложки — ровно то, на что жаловался пользователь.
 BYPASS_HOSTS: List[str] = [
     "soundcloud.com",
     "sndcdn.com",
     "soundcloud.cloud",
+    "soundcloud.app.goo.gl",
     "scdn.co",
     "scd.rip",
     "snd.sc",
+    # Раздачи картинок и медиа SoundCloud.
+    "d15wdfb2rw9n2y.cloudfront.net",
+    "d1hcxlifzhxzha.cloudfront.net",
+    "d1ws1c3tu8ejje.cloudfront.net",
+    "d2gff659so2qub.cloudfront.net",
+    "d36lkcxq7qra7v.cloudfront.net",
+    "dezyktpp25vy8.cloudfront.net",
+    "cf-hls-media.sndcdn.com",
+    "i1.sndcdn.com",
+    "i2.sndcdn.com",
+    "i3.sndcdn.com",
+    "i4.sndcdn.com",
+    "m.sndcdn.com",
+    "va.sndcdn.com",
+    "wave.sndcdn.com",
     "youtube.com",
     "googlevideo.com",
     "ytimg.com",
+    "i.ytimg.com",
     "youtu.be",
     "googleapis.com",
     "gstatic.com",

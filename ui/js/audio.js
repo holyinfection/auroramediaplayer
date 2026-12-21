@@ -34,6 +34,10 @@ export class AudioEngine {
     this.master = null;
     this.filters = [];
     this.preamp = null;
+    this.compressor = null;
+    this.pauseGain = null;
+    this.autoGain = true;
+    this.settings = {};
     this.analyser = null;
     this.gains = [...EQ_PRESETS.flat];
     this.enabled = false;
@@ -42,6 +46,14 @@ export class AudioEngine {
     this._handlers = {};
     this._fading = false;
     this._fadeTimer = null;
+    // Manual pause fade (SPEC_05 §2) is independent of the deck-crossfade
+    // gains and is cancelled by a resume, a new load or a crossfade.
+    this._pauseFade = null;
+    this._pauseToken = 0;
+    // One logical load = one (deck, loadId) pair; see emit().
+    this._loadId = 0;
+    this._endedAccepted = '';
+    this.currentTrack = null;
 
     // exposed for debugging and end-to-end checks
     Object.defineProperty(window, '__audioEl', {
@@ -70,6 +82,15 @@ export class AudioEngine {
   }
 
   emit(event, payload) {
+    // "ended" is accepted once per (deck, loadId): a media element can report
+    // the end of the same track more than once, and every extra report would
+    // advance the queue by another track. A new load (or a crossfade into the
+    // other deck) gets a new pair, so the next track's end is accepted again.
+    if (event === 'ended') {
+      const key = `${this.active}:${this._loadId}`;
+      if (this._endedAccepted === key) return;
+      this._endedAccepted = key;
+    }
     (this._handlers[event] || []).forEach((fn) => {
       try {
         fn(payload);
@@ -80,6 +101,13 @@ export class AudioEngine {
   }
 
   bind() {
+    // Idempotent on purpose. The constructor already binds, and the app calls
+    // bind() again during boot; without this guard every deck got two identical
+    // listeners, so one finished track emitted "ended" twice and the queue
+    // advanced two tracks at a time — which is what "skips five tracks" was.
+    if (this._bound) return;
+    this._bound = true;
+
     this.decks.forEach((deck, index) => {
       const el = deck.el;
       el.addEventListener('timeupdate', () => {
@@ -120,6 +148,16 @@ export class AudioEngine {
       this.master.gain.value = this._volume;
       this.preamp = this.ctx.createGain();
       this.preamp.gain.value = 1;
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -18;
+      this.compressor.knee.value = 12;
+      this.compressor.ratio.value = 6;
+      this.compressor.attack.value = 0.005;
+      this.compressor.release.value = 0.12;
+      // Sits after master (the listener's volume) so fading it never touches
+      // the user's slider; 1 when idle.
+      this.pauseGain = this.ctx.createGain();
+      this.pauseGain.gain.value = 1;
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0.82;
@@ -132,14 +170,15 @@ export class AudioEngine {
         return filter;
       });
 
-      this.master.connect(this.preamp);
-      let node = this.preamp;
+      this.master.connect(this.pauseGain);
+      let node = this.pauseGain;
       for (const filter of this.filters) {
         node.connect(filter);
         node = filter;
       }
       node.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
+      this.applyAutoGain(this.autoGain !== false);
       this.applyGains();
     }
 
@@ -156,6 +195,26 @@ export class AudioEngine {
 
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     return this.ctx;
+  }
+
+  /**
+   * SPEC_05 §1: "Выравнивать громкость". On: pauseGain → preamp → compressor
+   * → filters. Off: pauseGain → filters, so neither the compressor nor the
+   * preamp stays in the audible path.
+   */
+  applyAutoGain(enabled) {
+    this.autoGain = enabled !== false;
+    if (!this.ctx || !this.pauseGain || !this.preamp || !this.compressor) return;
+    this.pauseGain.disconnect();
+    this.preamp.disconnect();
+    this.compressor.disconnect();
+    if (this.autoGain) {
+      this.pauseGain.connect(this.preamp);
+      this.preamp.connect(this.compressor);
+      this.compressor.connect(this.filters[0]);
+    } else {
+      this.pauseGain.connect(this.filters[0]);
+    }
   }
 
   applyGains() {
@@ -197,20 +256,144 @@ export class AudioEngine {
   }
 
   /** Load a stream into the active deck, replacing whatever was there. */
-  async load(url) {
+  async load(url, { track } = {}) {
+    this._loadId += 1; // a new stream earns the right to report its own end
+    this._cancelPauseFade(true);
     const deck = this.decks[this.active];
+    this.ensureGraph();
     this._resetDeckGain(deck, 1);
     deck.el.src = url;
     deck.el.load();
+    this.currentTrack = track || null;
+    await new Promise((resolve) => {
+      const done = () => {
+        deck.el.removeEventListener('loadedmetadata', done);
+        deck.el.removeEventListener('error', done);
+        resolve();
+      };
+      deck.el.addEventListener('loadedmetadata', done, { once: true });
+      deck.el.addEventListener('error', done, { once: true });
+    });
+  }
+
+  /**
+   * Replace the source of the active deck without starting a new logical load.
+   * Used when a partial download has finished: the duration becomes real, but
+   * it is still the same track, so the "ended" counter must not be reset.
+   */
+  swapSource(url, { restoreTime = 0 } = {}) {
+    const deck = this.decks[this.active];
+    const wasPlaying = !deck.el.paused;
+    deck.el.src = url;
+    deck.el.load();
+    return new Promise((resolve) => {
+      const restore = () => {
+        try {
+          deck.el.currentTime = restoreTime;
+        } catch { /* not seekable yet */ }
+        if (wasPlaying) this.play().catch(() => {});
+        resolve();
+      };
+      deck.el.addEventListener('loadedmetadata', restore, { once: true });
+    });
   }
 
   async play() {
     this.ensureGraph();
-    return this.audio.play();
+    // Resume: take over whatever is left of a pause fade and ramp back up
+    // without a click. A pending pause() will not pause after this call.
+    if (!this._fading && this.pauseGain) {
+      this._cancelPauseFade(false);
+      if (this.settings?.smoothPause !== false) {
+        this._rampPauseGain(1, 0.18);
+      } else {
+        this._restorePauseGain();
+      }
+    }
+    // Resolves/rejects with the element's own promise: an AbortError from a
+    // newer load reaches playTrack, which knows it is normal.
+    const result = this.audio.play();
+    // A rejected play (e.g. AbortError from a newer load) must not leave the
+    // manual gain parked at 0 for the next successful start.
+    if (result && typeof result.catch === 'function') {
+      result.catch(() => {
+        if (!this.fading) this._restorePauseGain();
+      });
+    }
+    return result;
   }
 
-  pause() {
+  /** Keep the current value of pauseGain and drop any scheduled ramp. */
+  _holdPauseGain() {
+    if (!this.pauseGain) return null;
+    const gain = this.pauseGain.gain;
+    const now = this.ctx.currentTime;
+    if (typeof gain.cancelAndHoldAtTime === 'function') {
+      gain.cancelAndHoldAtTime(now);
+    } else {
+      gain.setValueAtTime(gain.value, now);
+      gain.cancelScheduledValues(now);
+    }
+    return gain;
+  }
+
+  _rampPauseGain(target, seconds, token = ++this._pauseToken) {
+    if (!this.pauseGain) return Promise.resolve();
+    const gain = this._holdPauseGain();
+    if (!gain) return Promise.resolve();
+    const now = this.ctx.currentTime;
+    gain.linearRampToValueAtTime(target, now + seconds);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (this._pauseFade?.timer === timer) this._pauseFade = null;
+        resolve();
+      }, seconds * 1000);
+      this._pauseFade = { timer, resolve, token };
+    });
+  }
+
+  /** Drop a pending fade; optionally jump pauseGain back to 1. */
+  _cancelPauseFade(restore = true) {
+    this._pauseToken += 1;
+    const fade = this._pauseFade;
+    this._pauseFade = null;
+    if (fade) {
+      clearTimeout(fade.timer);
+      fade.resolve();
+    }
+    if (restore) this._restorePauseGain();
+  }
+
+  _restorePauseGain() {
+    if (!this.pauseGain || !this.ctx) return;
+    const gain = this.pauseGain.gain;
+    const now = this.ctx.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(1, now);
+  }
+
+  async pause() {
+    if (!this.audio) return;
+    // Crossfade owns the deck gains and must not be disturbed by a manual
+    // fade; just pause the element, as SPEC_05 §2 requires.
+    if (this.fading) {
+      this.audio.pause();
+      return;
+    }
+    if (this.settings?.smoothPause === false) {
+      this.audio.pause();
+      return;
+    }
+    if (!this.pauseGain || this.audio.paused) {
+      this.audio.pause();
+      return;
+    }
+    const token = ++this._pauseToken;
+    await this._rampPauseGain(0, 0.18, token);
+    // A resume, load or another pause came in during the 180 ms ramp.
+    if (token !== this._pauseToken || this.fading) return;
     this.audio.pause();
+    if (this._pauseToken === token) this._restorePauseGain();
   }
 
   seek(seconds) {
@@ -226,6 +409,7 @@ export class AudioEngine {
   }
 
   stop() {
+    this._cancelPauseFade(true);
     this.audio.pause();
     this.audio.removeAttribute('src');
     this.audio.load();
@@ -253,6 +437,8 @@ export class AudioEngine {
    */
   async crossfadeTo(url, seconds) {
     this.ensureGraph();
+    // A manual pause fade has no business while the decks crossfade.
+    this._cancelPauseFade(true);
     const overlap = Math.max(0.5, Math.min(12, Number(seconds) || 0));
     const outgoing = this.decks[this.active];
     const incoming = this.idleDeck;
@@ -269,6 +455,7 @@ export class AudioEngine {
     }
 
     this._fading = true;
+    this._loadId += 1; // the incoming deck starts a fresh logical load
     this.active = this.decks.indexOf(incoming);
 
     this._ramp(incoming, 1, overlap);

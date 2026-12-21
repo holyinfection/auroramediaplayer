@@ -33,6 +33,7 @@
   --t-12: 12px;
   --t-13: 13px;
   --t-14: 14px;
+  --t-15: 15px;
   --t-16: 16px;
   --t-18: 18px;
   --t-22: 22px;
@@ -46,13 +47,16 @@
   --s-8: 8px;
   --s-10: 10px;
   --s-12: 12px;
+  --s-14: 14px;
   --s-16: 16px;
   --s-20: 20px;
   --s-24: 24px;
   --s-28: 28px;
   --s-32: 32px;
+  --s-36: 36px;
   --s-40: 40px;
   --s-48: 48px;
+  --s-56: 56px;
   --s-64: 64px;
 
   /* radii — one continuous rounding system, used by both skins. Nothing in
@@ -63,6 +67,7 @@
   --r-10: 14px;
   --r-12: 16px;
   --r-14: 18px;
+  --r-16: 20px;
   --r-18: 22px;
   --r-22: 26px;
 
@@ -77,6 +82,12 @@
   --player-h: 92px;
   --rail-w: 248px;
   --titlebar-h: 40px;
+  /* Safe zones the edge visualizer must not paint over: the title bar with
+     the window buttons, plus breathing room on the other sides. */
+  --safe-top: 44px;
+  --safe-right: 12px;
+  --safe-bottom: 12px;
+  --safe-left: 12px;
 }
 
 /* --------------------------------------------------------------- dark */
@@ -91,8 +102,8 @@ body[data-theme="dark"] {
   --line: rgba(226, 232, 240, 0.08);
   --line-strong: rgba(226, 232, 240, 0.15);
   --ink: #e8eaed;
-  --ink-2: #9aa1ab;
-  --ink-3: #6d757f;
+  --ink-2: rgba(255, 255, 255, 0.82);
+  --ink-3: rgba(255, 255, 255, 0.64);
   --src-yandex: #f0c98a;
   --src-soundcloud: #f6bd95;
   --src-youtube: #eeaca2;
@@ -148,8 +159,8 @@ body[data-theme="image"] {
   --line: rgba(226, 232, 240, 0.12);
   --line-strong: rgba(226, 232, 240, 0.2);
   --ink: #eceef1;
-  --ink-2: #a8aeb8;
-  --ink-3: #767e88;
+  --ink-2: rgba(255, 255, 255, 0.82);
+  --ink-3: rgba(255, 255, 255, 0.64);
   --src-yandex: #f2cb8c;
   --src-soundcloud: #f8bf97;
   --src-youtube: #f0ada3;
@@ -170,4 +181,3 @@ body[data-skin="glass"] {
   --rail-w: 240px;
   --player-h: 88px;
 }
-

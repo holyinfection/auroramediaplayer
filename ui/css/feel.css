@@ -179,3 +179,441 @@
     transform: none;
   }
 }
+
+/* ---------------------------------------------------------- dislikes + wave-from
+   «Не то» in every track row, the full player and the mini player, and the
+   «Поток по треку / артисту» entry points. Appended last so it wins over the
+   base row grid and the button colour rules. */
+.results .row,
+.row { grid-template-columns: 44px minmax(0, 1fr) auto auto auto auto auto; }
+.row__wave,
+.row__dislike {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-6);
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+}
+.row__wave svg,
+.row__dislike svg { width: 15px; height: 15px; }
+.row__wave:hover { color: var(--ink); background: var(--surface-3); }
+.row__dislike:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.row__dislike.is-disliked,
+.row.is-disliked .row__dislike,
+.row.is-disliked .row__dislike:hover {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.row.is-disliked .row__title {
+  color: var(--ink-2);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+.row__dislike.is-disliked svg path,
+.now__actions [data-action="dislike-track"].is-disliked svg path,
+.player__dislike.is-disliked svg path { fill: currentColor; }
+.row__add-slot { width: 28px; height: 28px; }
+.now__actions [data-action="dislike-track"].is-disliked {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.player__dislike { color: var(--ink-3); }
+.player__dislike.is-disliked { color: var(--danger); }
+.tcard { position: relative; }
+.tcard__wave {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-8);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface-1) 78%, transparent);
+  border: 1px solid var(--line-strong);
+  opacity: 0.9;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: opacity var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+}
+.tcard__wave:hover { opacity: 1; background: var(--surface-hover); }
+.tcard__wave svg { width: 15px; height: 15px; }
+.artist-hero__wave { align-self: flex-start; margin-top: var(--s-8); }
+/* ---------------------------------------------------------- onboarding (SPEC_04 §5)
+   Fullscreen borderless stage with soft backdrop fade and alternating marquee rows. */
+.onboarding-modal {
+  position: fixed;
+  top: 36px; /* оставляем доступной шапку окна с кнопками управления */
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  /* Лёгкий полупрозрачный фейд с блюром, чтобы интерфейс позади мягко просвечивал */
+  background:
+    radial-gradient(70% 55% at 50% 25%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 75%),
+    rgba(10, 11, 14, 0.62);
+  backdrop-filter: blur(18px) saturate(130%);
+}
+@keyframes onboarding-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.onboarding-modal__veil {
+  display: none;
+}
+
+.onboarding-modal__stage {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 36px 0;
+  box-sizing: border-box;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+.onboarding-modal__stage * {
+  -webkit-app-region: no-drag;
+}
+
+.onboarding__head {
+  width: min(880px, calc(100% - 64px));
+  margin: 0 auto 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+  box-sizing: border-box;
+}
+.onboarding__brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.onboarding__eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 800;
+}
+.onboarding__dots { display: flex; gap: 6px; }
+.onboarding__dot {
+  width: 24px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  transition: background 0.25s ease, width 0.25s var(--ease-spring, ease);
+}
+.onboarding__dot.is-active {
+  width: 40px;
+  background: var(--accent);
+}
+.onboarding__title {
+  margin: 0;
+  font-size: clamp(24px, 3.2vw, 32px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.onboarding__lead {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.onboarding__body {
+  flex: 0 1 auto;
+  max-height: 64vh;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+}
+.onboarding__step[hidden] { display: none; }
+.onboarding__step--genres {
+  width: min(880px, calc(100vw - 64px));
+  margin: 0 auto;
+  padding: 12px 0;
+}
+.onboarding__genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.onboarding-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 0.16s var(--ease-spring, ease),
+    border-color 0.18s ease,
+    background 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.onboarding-chip:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.28);
+  transform: translateY(-1px);
+}
+.onboarding-chip:active { transform: scale(0.96); }
+.onboarding-chip.is-selected,
+.onboarding-chip[aria-pressed="true"] {
+  color: #0e0f12;
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+/* Шаг 2: полноширинные бегущие строки по категориям */
+.onboarding__step--artists {
+  width: 100%;
+  padding: 4px 0 12px;
+}
+.onboarding__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.onboarding-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+.onboarding-row__label {
+  width: min(880px, calc(100% - 64px));
+  margin: 0 auto;
+  padding: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  box-sizing: border-box;
+}
+
+/* Мягкий фейд по левому и правому краям экрана */
+.onboarding-row__viewport {
+  width: 100%;
+  overflow: hidden;
+  padding: 4px 0;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
+}
+
+.onboarding-row__track {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  width: max-content;
+  will-change: transform;
+}
+.onboarding-row--left .onboarding-row__track {
+  animation: onboarding-marquee-left var(--marquee-dur, 36s) linear infinite;
+}
+.onboarding-row--right .onboarding-row__track {
+  animation: onboarding-marquee-right var(--marquee-dur, 36s) linear infinite;
+}
+/* Пауза при наведении, чтобы удобно нажать на нужного артиста */
+.onboarding-row__viewport:hover .onboarding-row__track {
+  animation-play-state: paused;
+}
+
+@keyframes onboarding-marquee-left {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+@keyframes onboarding-marquee-right {
+  0% { transform: translate3d(-50%, 0, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+.onboarding-artist {
+  position: relative;
+  flex: none;
+  width: 108px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 16px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.18s var(--ease-spring, ease);
+}
+.onboarding-artist:hover {
+  background: transparent;
+  transform: translateY(-2px);
+}
+.onboarding-artist:hover .onboarding-artist__avatar {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25), 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+.onboarding-artist:active { transform: scale(0.96); }
+.onboarding-artist.is-selected,
+.onboarding-artist[aria-pressed="true"] {
+  border: none;
+  background: transparent;
+}
+.onboarding-artist__avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 28%, var(--surface-2)), var(--surface-3));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  flex: none;
+}
+.onboarding-artist.is-selected .onboarding-artist__avatar {
+  box-shadow: 0 0 0 2.5px var(--accent), 0 8px 20px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.onboarding-artist__initials { font-weight: 800; font-size: 24px; color: var(--ink); opacity: 0.85; }
+.onboarding-artist__avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.onboarding-artist__name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  min-height: 2.5em; /* выравнивает высоту под 2 строки, чтобы однострочные и двухстрочные ники не прыгали */
+  max-width: 100%;
+}
+.onboarding-artist__check {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  color: #0e0f12;
+  background: var(--accent);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.16s ease, transform 0.18s var(--ease-spring, ease);
+}
+.onboarding-artist.is-selected .onboarding-artist__check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.onboarding__status {
+  width: min(880px, calc(100vw - 64px));
+  margin: 12px auto;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.onboarding__status[hidden] { display: none; }
+
+.onboarding__foot {
+  width: min(880px, calc(100vw - 64px));
+  margin: 16px auto 0;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.onboarding__spacer { flex: 1 1 auto; }
+.onboarding__count { color: var(--ink-2); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.onboarding__foot .btn[disabled],
+.onboarding-chip[disabled],
+.onboarding-artist[disabled] { opacity: 0.5; cursor: default; }
+
+@media (max-height: 640px) {
+  .onboarding-modal__stage { padding: 28px 0 18px; }
+  .onboarding__head { margin-bottom: 14px; }
+  .onboarding__rows { gap: 12px; }
+  .onboarding-artist { width: 102px; padding: 8px 6px; }
+  .onboarding-artist__avatar { width: 58px; height: 58px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .onboarding__dot, .onboarding-chip, .onboarding-artist, .onboarding-artist__check { transition: none; }
+  .onboarding-row--left .onboarding-row__track,
+  .onboarding-row--right .onboarding-row__track { animation: none; }
+  .onboarding-artist:active { transform: none; }
+}
+
+/* SPEC_05 §3: import-by-link modal (ui/js/import-link.js) */
+.import-modal .modal__overlay { position: absolute; inset: 0; z-index: 0; }
+.import-modal .modal__card { position: relative; z-index: 1; width: min(480px, calc(100vw - 48px)); }
+.import-modal__hint { margin: 0; font-size: var(--t-13, 13px); line-height: 1.45; color: var(--ink-2, var(--ink)); }
+.import-modal__form { display: flex; flex-direction: column; gap: var(--s-12, 12px); }
+.import-modal__progress { display: flex; align-items: center; gap: var(--s-8, 8px); font-size: var(--t-13, 13px); color: var(--ink-2, var(--ink)); }
+.import-modal__ring { width: 15px; height: 15px; flex: none; border-radius: 50%; border: 2px solid var(--line-strong, rgba(255,255,255,.2)); border-top-color: var(--accent, #e0a45e); animation: import-link-spin .8s linear infinite; }
+@keyframes import-link-spin { to { transform: rotate(360deg); } }
+.import-modal__error { margin: 0; font-size: var(--t-12, 12px); line-height: 1.4; color: var(--danger, #e06c6c); }
+.import-modal__error:empty { display: none; }
+.import-modal [aria-busy="true"] { opacity: .6; cursor: progress; }
+@media (prefers-reduced-motion: reduce) { .import-modal__ring { animation-duration: 2.4s; } }
+
+/* SPEC_05 §4: listening history and recap modals */
+.history-modal, .recap-modal { z-index: 65; }
+.modal__card--wide { width: min(720px, calc(100vw - 48px)); max-height: 86vh; }
+.history-modal__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-12, 12px); }
+.history-modal__body { display: flex; flex-direction: column; gap: var(--s-12, 12px); overflow-y: auto; min-height: 0; flex: 1; }
+.history-modal__toolbar { display: flex; gap: var(--s-8, 8px); flex-wrap: wrap; }
+.track-list { display: flex; flex-direction: column; gap: 2px; }
+.history-row { display: flex; align-items: center; gap: var(--s-10, 10px); padding: 6px 8px; border-radius: var(--r-8, 8px); }
+.history-row:hover { background: var(--surface-hover, rgba(255,255,255,.05)); }
+.history-row__cover { width: 36px; height: 36px; border-radius: var(--r-6, 6px); object-fit: cover; flex: none; background: var(--surface-3, #1a1a1c); display: block; }
+.history-row__meta { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
+.history-row__title { font-size: var(--t-13, 13px); font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history-row__artist { font-size: var(--t-12, 12px); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history-row__when { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.history-row__played { font-size: 11px; color: var(--ink-3); white-space: nowrap; min-width: 52px; text-align: right; }
+.history-row__badge { font-size: 10px; padding: 1px 6px; border-radius: 999px; color: var(--accent, #e0a45e); background: var(--accent-soft, rgba(224,164,94,.14)); white-space: nowrap; }
+.recap-modal__total { font-size: var(--t-14, 14px); color: var(--ink-2); }
+.recap-modal__subtitle { margin: 4px 0 0; font-size: var(--t-14, 14px); font-weight: 700; color: var(--ink); }
+.recap-modal__list { display: flex; flex-direction: column; gap: 2px; }
+.recap-row { display: flex; align-items: center; gap: var(--s-10, 10px); padding: 6px 8px; border-radius: var(--r-8, 8px); font-size: var(--t-13, 13px); }
+.recap-row:hover { background: var(--surface-hover, rgba(255,255,255,.05)); }
+.recap-row__rank { width: 18px; text-align: right; color: var(--ink-3); font-variant-numeric: tabular-nums; flex: none; }
+.recap-row__title { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.recap-row__artist { color: var(--ink-2); font-size: var(--t-12, 12px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.recap-row__meta { color: var(--ink-3); font-size: 11px; white-space: nowrap; margin-left: auto; flex: none; }

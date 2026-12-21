@@ -19,6 +19,16 @@ const SING_RATE = 11;     // characters per second of sung text
 const SING_FLOOR = 1.2;   // seconds a line is never shorter than
 const PAUSE_TAIL = 0.15;  // silence kept before the next line may start
 
+// The active line grows by this much (must match .lyric-line.is-active in
+// aurora.css). Width fitting reserves room for it, so a line that only just
+// fits while inactive cannot overflow once it becomes the current one.
+const ACTIVE_SCALE = 1.14;
+const BASE_SIZE = 22;     // px, the resting size
+// The smallest size a long line is taken to before the horizontal squeeze takes
+// over. Below this the text stops being readable, and a squashed-but-readable
+// line beats an unreadable one on two rows.
+const MIN_SIZE = 11;
+
 function splitWords(text) {
   return String(text || '').split(/(\s+)/).filter((token) => token.length);
 }
@@ -46,6 +56,7 @@ export class LyricsView {
     if (!data || (!data.plain && !(data.lines && data.lines.length))) {
       if (this.panel) this.panel.hidden = true;
       if (this.state) this.state.textContent = '';
+      this.body.classList.remove('is-plain');
       return;
     }
     if (this.panel) this.panel.hidden = false;
@@ -53,12 +64,16 @@ export class LyricsView {
     const synced = Array.isArray(data.lines) && data.lines.length > 0;
     if (!synced) {
       if (this.state) this.state.textContent = '';
+      // Plain lyrics have no timeline to follow: the body becomes a flex column
+      // so the block sits centred in the full height of the lyric column.
+      this.body.classList.add('is-plain');
       const block = document.createElement('div');
       block.className = 'lyrics__plain';
       block.textContent = data.plain || '';
       this.body.appendChild(block);
       return;
     }
+    this.body.classList.remove('is-plain');
 
     // Slack above and below so the first and last lines can reach the middle.
     // It lives inside the scroll box as spacers rather than as padding, which
@@ -88,6 +103,78 @@ export class LyricsView {
     });
 
     this.body.appendChild(this._spacer());
+
+    // Book the room each line needs for its own growth. This has to run once the
+    // lines are laid out, because the row count comes from the real geometry.
+    this._fitLines();
+    // The column width changes when the window is resized or the lyrics panel
+    // opens, which changes how many rows a line takes — and therefore how much
+    // room its growth needs.
+    if (!this._onResize) {
+      this._onResize = () => this._fitLines();
+      window.addEventListener('resize', this._onResize);
+    }
+  }
+
+  /**
+   * Give each line room to grow without landing on its neighbours.
+   *
+   * Line lengths are settled by wrapping, so nothing is resized here. What does
+   * need doing is booking vertical space: the active line is grown by a
+   * transform, which paints outside its own box. A one-row line grows by a few
+   * pixels and nobody notices, but a five-row line grows five times as much and
+   * covers the line above and below it.
+   *
+   * Each line therefore gets padding that already holds the extra height its own
+   * growth will need — half above and half below, because the scale is centred.
+   * The padding is computed from the row count, which never changes when the
+   * line becomes active, so this cannot alter the wrap and cannot shift the
+   * words while a track is playing.
+   */
+  _fitLines() {
+    if (!this.body || !this.lines.length) return;
+    const scale = ACTIVE_SCALE;
+    this.lines.forEach(({ node }) => {
+      // A size left over from an older version would make long lines smaller
+      // than short ones for no reason.
+      if (node.style.fontSize) node.style.fontSize = '';
+      if (node.style.getPropertyValue('--fit')) node.style.removeProperty('--fit');
+
+      // Clear the inline padding *before* reading the computed style: otherwise
+      // a second call would read the padding this function set last time and add
+      // the reserve to it again, growing the line on every resize.
+      node.style.paddingTop = '';
+      node.style.paddingBottom = '';
+      const style = getComputedStyle(node);
+      const lineHeight = Number.parseFloat(style.lineHeight);
+      if (!Number.isFinite(lineHeight) || lineHeight <= 0) return;
+
+      // The design's own padding, now that only the stylesheet sets it.
+      const base = Number.parseFloat(style.paddingTop) || 0;
+      const pad = base + (Number.parseFloat(style.paddingBottom) || 0);
+      // Rows this line wraps onto, excluding the line's own padding.
+      const rows = Math.max(1, Math.round((node.offsetHeight - pad) / lineHeight));
+      const textHeight = rows * lineHeight;
+
+      // How much padding each side needs so the grown line stays inside its own
+      // space. The painted height is (text + 2p) * scale, so the extra is
+      // (text + 2p)(scale - 1), half of it above and half below:
+      //
+      //     p >= (text + 2p)(scale - 1) / 2
+      //     p >= text(scale - 1) / (2(2 - scale))
+      //
+      // Padding is part of the box that gets scaled, which is why the divisor is
+      // not simply 2 — solving it without that feedback leaves the line a couple
+      // of pixels short and it still clips the line above.
+      const extra = (scale - 1) / (2 * (2 - scale));
+      const reserve = Math.max(0, textHeight * extra);
+      // Added *on top of* the design's own padding, never instead of it: the
+      // reserve for a short line is well under a pixel, and replacing the base
+      // with it would pull every line together.
+      if (reserve < 0.5) return;
+      node.style.paddingTop = `${base + reserve}px`;
+      node.style.paddingBottom = `${base + reserve}px`;
+    });
   }
 
   /** Half a screen of empty space, used above and below the words. */

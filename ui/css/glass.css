@@ -20,7 +20,7 @@ body[data-skin="glass"] {
 
   --glass-blur: 40px;
   --glass-sat: 190%;
-  --glass-body: rgba(28, 31, 36, 0.5);
+  --glass-body: rgba(24, 27, 32, 0.62);
   --glass-edge: rgba(255, 255, 255, 0.16);
   --glass-top: rgba(255, 255, 255, 0.22);
   --glass-bottom: rgba(0, 0, 0, 0.28);
@@ -54,6 +54,11 @@ body[data-skin="glass"] .eq-drawer,
 body[data-skin="glass"] .modal__card,
 body[data-skin="glass"] .deck,
 body[data-skin="glass"] .wave {
+  /* The equalizer is the one pane that is not laid out in the flow: it is a
+     popover fixed to the player's corner. `position: relative` here overrode
+     that and dropped it at x=-16, y=880 — off the left edge and under the
+     player — which is exactly the "opens somewhere in the middle of nowhere"
+     it looked like. Everything else is a normal pane and stays relative. */
   position: relative;
   background: var(--glass-body);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
@@ -68,6 +73,13 @@ body[data-skin="glass"] .wave {
     box-shadow var(--dur-2) var(--ease),
     border-color var(--dur-2) var(--ease),
     transform var(--dur-1) var(--ease-spring);
+}
+
+/* Put the popover back where the layout put it. Its own rule in layout.css says
+   fixed; this restores that after the shared glass block above tries to make
+   every pane relative. */
+body[data-skin="glass"] .eq-drawer {
+  position: fixed;
 }
 
 /* A refraction band: the edge of real glass bends light inward, which reads
@@ -302,4 +314,12 @@ body[data-skin="glass"] .lyrics__body {
 /* The full player gets the same material around its own content. */
 body[data-skin="glass"] .now {
   border-radius: var(--glass-r);
+}
+
+/* Secondary text over frosted media: a tighter pane and a soft shadow keep
+   captions, artist names and setting hints readable above video wallpapers. */
+body[data-skin="glass"] .card-opt,
+body[data-skin="glass"] .acard__meta,
+body[data-skin="glass"] .settings-note {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
 }

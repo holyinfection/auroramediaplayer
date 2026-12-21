@@ -25,10 +25,10 @@ import random
 import re
 import signal
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlparse
 
 # The service modules import each other by bare name, so put ourselves on
 # sys.path before importing them.
@@ -39,7 +39,14 @@ import media as media_mod  # noqa: E402
 import sources  # noqa: E402
 import wave  # noqa: E402
 import bypass as bypass_mod  # noqa: E402
-from store import cache_dir, cover_dir, store  # noqa: E402
+import http_server  # noqa: E402
+from store import (  # noqa: E402
+    cache_dir,
+    cover_dir,
+    history_load,
+    history_save,
+    store,
+)
 from yandex import YandexError, YandexSession  # noqa: E402
 
 LOG = logging.getLogger("aurora")
@@ -129,30 +136,6 @@ def restore_yandex() -> None:
     if session:
         state["yandex"] = session
 
-
-# ---------------------------------------------------------------------------
-# static covers (kept locally so the karaoke screen can be offline)
-# ---------------------------------------------------------------------------
-
-
-def cache_cover(url: str) -> str:
-    """Download a cover once and return a local path-backed URL."""
-    if not url or not url.startswith("http"):
-        return url or ""
-    import hashlib
-    import requests
-
-    digest = hashlib.sha1(url.encode()).hexdigest()
-    suffix = Path(urlparse(url).path).suffix or ".jpg"
-    target = cover_dir() / f"{digest}{suffix}"
-    if not target.exists():
-        try:
-            resp = requests.get(url, timeout=15, headers={"User-Agent": "Aurora/1.0"})
-            if resp.ok and resp.content:
-                target.write_bytes(resp.content)
-        except Exception:  # noqa: BLE001
-            return url
-    return f"/media/cover/{target.name}"
 
 
 # ---------------------------------------------------------------------------
@@ -253,13 +236,38 @@ async def local_file(_match, query, _body):
 
 @route(r"/api/settings")
 async def get_settings(_match, _query, _body):
-    return _ok(store.settings)
+    # The listener's taste picks live in taste_seeds.json; the client reads
+    # them next to the settings so a reloaded app seeds its wave from them.
+    out = dict(store.settings)
+    out["waveSeeds"] = store.read_taste_seeds()
+    return _ok(out)
 
 
 @route(r"/api/settings/save")
 async def save_settings(_match, _query, body):
     patch = _read_json(body)
+    if not isinstance(patch, dict):
+        patch = {}
+    # SPEC_04 §5.4: the chosen taste seeds have their own file; they must not
+    # vanish into the settings whitelist. Accept the common spellings so any
+    # client (the onboarding wizard, a test) can save them the same way.
+    seeds = patch.pop("waveSeeds", None) or patch.pop("tasteSeeds", None) or patch.pop("taste_seeds", None)
+    if seeds is None and ("seed_artists" in patch or "seed_genres" in patch):
+        seeds = {
+            "artists": patch.pop("seed_artists", []),
+            "genres": patch.pop("seed_genres", []),
+        }
+    if seeds is not None:
+        if isinstance(seeds, list):
+            seeds = {"artists": seeds}
+        if isinstance(seeds, dict):
+            store.write_taste_seeds(seeds)
     saved = store.save_settings(patch)
+    if seeds is not None:
+        # The listener's own selection is echoed so the UI can keep it in
+        # memory without another round-trip.
+        saved = dict(saved)
+        saved["waveSeeds"] = store.read_taste_seeds()
     return _ok(saved)
 
 
@@ -354,13 +362,27 @@ async def yandex_likes(_match, _query, _body):
             yandex_tracks = []
 
     # Local entries first (newest additions), then Yandex ones not already here.
+    # SPEC_05 extra: every track that comes in from the Yandex account is
+    # marked as imported, so «Убрать импортированные из ЯМ» can drop exactly
+    # those later. A track already liked manually keeps its unmarked record.
     seen = {f"{t.get('source')}:{t.get('id')}" for t in local}
     merged = list(local)
+    added_imported = 0
     for track in yandex_tracks:
         key = f"{track.get('source')}:{track.get('id')}"
         if key not in seen:
             seen.add(key)
-            merged.append(track)
+            imported = dict(track)
+            imported["imported_from_yandex"] = True
+            merged.append(imported)
+            added_imported += 1
+    if added_imported:
+        # New Yandex arrivals are persisted straight away: the flag has to
+        # reach likes.json even if the listener never clicks like again.
+        try:
+            store.write_likes(merged)
+        except Exception:  # noqa: BLE001
+            pass
     return _ok({"tracks": merged, "local": len(local), "yandex": len(yandex_tracks)})
 
 
@@ -371,9 +393,19 @@ async def likes(_match, _query, body):
         payload = _read_json(body)
         tracks = payload.get("tracks")
         if isinstance(tracks, list):
-            store.write_likes(tracks)
-            return _ok({"tracks": tracks})
+            # The client posts its whole library, so imported entries it still
+            # holds keep their mark; anything else is a manual like and is
+            # stored without the flag.
+            saved = store.write_likes(tracks)
+            return _ok({"tracks": saved})
     return _ok({"tracks": store.read_likes()})
+
+
+@route(r"/api/likes/clear-imported")
+async def likes_clear_imported(_match, _query, _body):
+    """Remove only the tracks that came from the Yandex account."""
+    result = store.clear_imported_likes()
+    return _ok(result)
 
 
 @route(r"/api/yandex/search")
@@ -396,7 +428,98 @@ async def yandex_search(_match, query, _body):
         return _err(str(exc), 502)
 
 
-# ---------------------------------------------------------------- the wave
+# ------------------------------------------------------- yandex "my wave"
+# Our own tide (below) and Yandex's wave are different things: the tide is
+# assembled here from the liked tracks, the wave is a rotor session owned by
+# Yandex. They live side by side on the same tab, so the routes are separate.
+
+
+@route(r"/api/ywave/start")
+async def ywave_start(_match, query, body):
+    """Open a wave session and return its first batch."""
+    payload = _read_json(body)
+    try:
+        session = require_yandex()
+        diversity = str(payload.get("diversity") or "")
+        mood = str(payload.get("mood") or "")
+        language = str(payload.get("language") or "")
+        # The listener's recent tracks go in as `queue`, so pressing "start"
+        # twice does not replay the same opening.
+        queue = [str(x) for x in (payload.get("queue") or []) if x]
+        batch = await asyncio.to_thread(
+            session.wave_start, diversity, mood, language, queue
+        )
+        if not batch.get("session_id"):
+            return _err("яндекс не выдал сессию волны", 502)
+        return _ok(batch)
+    except YandexError as exc:
+        return _err(str(exc), 401)
+    except Exception as exc:  # noqa: BLE001
+        return _err(str(exc), 502)
+
+
+@route(r"/api/ywave/next")
+async def ywave_next(_match, query, body):
+    """Pull the next batch of a running wave session."""
+    payload = _read_json(body)
+    session_id = str(payload.get("session_id") or "").strip()
+    if not session_id:
+        return _err("нет идентификатора сессии", 422)
+    try:
+        session = require_yandex()
+        queue = [str(x) for x in (payload.get("queue") or []) if x]
+        # `seen` is everything this session has produced. The service uses it to
+        # reject repeats; `queue` is what goes to Yandex so the station does not
+        # offer them in the first place.
+        seen = [str(x) for x in (payload.get("seen") or []) if x]
+        want = int(payload.get("want") or 3)
+        batch = await asyncio.to_thread(
+            session.wave_next, session_id, queue, None, max(1, min(10, want)), seen
+        )
+        if not batch.get("session_id"):
+            # The API answers without a session id when the session expired.
+            batch["session_id"] = session_id
+        return _ok(batch)
+    except YandexError as exc:
+        return _err(str(exc), 401)
+    except Exception as exc:  # noqa: BLE001
+        return _err(str(exc), 502)
+
+
+@route(r"/api/ywave/feedback")
+async def ywave_feedback(_match, query, body):
+    """Send one feedback event: like, unlike, dislike, undislike or skip."""
+    payload = _read_json(body)
+    session_id = str(payload.get("session_id") or "").strip()
+    event = str(payload.get("event") or "").strip()
+    track_id = str(payload.get("track_id") or "").strip()
+    allowed = {
+        "like", "unlike", "dislike", "undislike",
+        "skip", "trackStarted", "trackFinished",
+    }
+    if not session_id or not track_id:
+        return _err("нужны session_id и track_id", 422)
+    if event not in allowed:
+        return _err(f"неизвестное событие: {event}", 422)
+    try:
+        session = require_yandex()
+        played = payload.get("total_played_seconds") or 0
+        ok = await asyncio.to_thread(
+            session.wave_feedback,
+            session_id,
+            event,
+            track_id,
+            played,
+            str(payload.get("batch_id") or "") or None,
+        )
+        return _ok({"sent": bool(ok)})
+    except YandexError as exc:
+        return _err(str(exc), 401)
+    except Exception as exc:  # noqa: BLE001
+        return _err(str(exc), 502)
+
+
+# ---------------------------------------------------------------- the tide
 @route(r"/api/wave/list")
 async def wave_list(_match, _query, _body):
     """The stations available, so the tab is not hard-coded in the UI."""
@@ -507,57 +630,363 @@ async def _wave_pool(session, seeds: List[Dict[str, Any]], limit_artists: int = 
     return pool
 
 
+# A "Поток" session is our own station, independent from the Yandex wave
+# above. Its mode, filters and last session survive a reload of the UI; the
+# state is kept per-process because the station is rebuilt on every start.
+wave_state: Dict[str, Any] = {
+    "mode": "main",
+    "sessionId": None,
+    "filters": {"mood": "any", "language": "any", "include_soundcloud": False},
+    # SPEC_04 §4: the explicit seed of the station (one track or one artist).
+    # It lives as long as the station: top-ups and a filter refresh reuse it.
+    "seed": None,
+    "updated": 0,
+}
+_WAVE_MODES = {"main", "unknown", "deeper", "familiar"}
+_WAVE_FILTER_KEYS = ("mood", "language")
+_WAVE_MOODS = {"any", "active", "calm", "sad"}
+_WAVE_LANGUAGES = {"any", "ru", "foreign"}
+
+
+def _wave_filters_from(raw: Any) -> Dict[str, Any]:
+    """Only the known filter keys with known values; everything else ignored."""
+    out = dict(wave_state["filters"])
+    if not isinstance(raw, dict):
+        return out
+    for key in _WAVE_FILTER_KEYS:
+        if key in raw and str(raw[key]) in (
+            _WAVE_MOODS if key == "mood" else _WAVE_LANGUAGES
+        ):
+            out[key] = str(raw[key])
+    if "include_soundcloud" in raw:
+        out["include_soundcloud"] = bool(raw["include_soundcloud"])
+    return out
+
+
+def _wave_seed_from(payload: Any) -> Dict[str, Any]:
+    """The explicit seed of a station: one track or one artist, never both."""
+    if not isinstance(payload, dict):
+        return {}
+    seed_track = payload.get("seed_track")
+    if isinstance(seed_track, dict):
+        if seed_track.get("id"):
+            return {"seed_track": dict(seed_track)}
+    elif isinstance(seed_track, str) and seed_track.strip():
+        return {"seed_track": seed_track.strip()}
+    seed_artist = payload.get("seed_artist")
+    if isinstance(seed_artist, dict):
+        aid = seed_artist.get("id") or seed_artist.get("artist_id")
+        if aid:
+            return {"seed_artist": str(aid)}
+    elif seed_artist and str(seed_artist).strip():
+        return {"seed_artist": str(seed_artist).strip()}
+    return {}
+
+
+@route(r"/api/wave/state")
+async def wave_state_route(_match, _query, _body):
+    """The last station mode and filters, for the home screen."""
+    return _ok(
+        {
+            "mode": wave_state["mode"],
+            "sessionId": wave_state.get("sessionId") or "",
+            "filters": dict(wave_state["filters"]),
+            "seed": wave_state.get("seed") or None,
+            "exhausted": False,
+        }
+    )
+
+
+@route(r"/api/wave/filters")
+async def wave_filters(_match, _query, body):
+    payload = _read_json(body) if body else {}
+    wave_state["filters"] = _wave_filters_from(payload.get("filters") if "filters" in payload else payload)
+    wave_state["updated"] = time.time()
+    for name in _WAVE_FILTER_KEYS:
+        LOG.info("wave filter %s=%s", name, wave_state["filters"].get(name))
+    if "include_soundcloud" in wave_state["filters"]:
+        LOG.info("wave filter include_soundcloud=%s", wave_state["filters"]["include_soundcloud"])
+    return _ok({"filters": dict(wave_state["filters"])})
+
+
+# ---------------------------------------------------------------- the stream
+# The helpers below are shared by /api/wave/start and /api/wave/more. A station
+# is rebuilt from the listener's seeds on every call, then narrowed by the
+# station mode, the mood/language filters and the dislike memory.
+
+
+def _seed_artist_ids(raw: Any) -> List[str]:
+    """Accept ['id'], [{'id': 'id'}], or one of those as a bare value."""
+    if isinstance(raw, (str, int)):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: List[str] = []
+    for item in raw:
+        if isinstance(item, dict):
+            value = item.get("id") or item.get("artist_id")
+        else:
+            value = item
+        text = str(value or "").strip()
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def _wave_genre_seeds(genres: Any) -> List[Dict[str, Any]]:
+    if isinstance(genres, str):
+        genres = [genres]
+    out: List[Dict[str, Any]] = []
+    for index, genre in enumerate(genres or []):
+        if isinstance(genre, dict):
+            genre = genre.get("name") or genre.get("title") or ""
+        genre = wave.canonical_genre(genre)
+        if genre:
+            out.append(
+                {
+                    "source": "taste",
+                    "id": f"genre:{index}:{genre}",
+                    "title": genre,
+                    "artist": genre,
+                    "artist_ids": [],
+                    "genre": genre,
+                }
+            )
+    return out
+
+
+async def _wave_seed_tracks(session: Any, payload: Dict[str, Any], likes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Build the seed track list for one start request.
+
+    Sources, in order: an explicit track (wave from a track), an explicit
+    artist (wave from the artist's page), the artists chosen in onboarding,
+    and finally the liked tracks.
+    """
+    seeds: List[Dict[str, Any]] = []
+
+    seed_track = payload.get("seed_track")
+    if isinstance(seed_track, str) and seed_track.strip():
+        wanted = seed_track.strip()
+        found = next(
+            (t for t in likes if str(t.get("id")) == wanted or wave.track_key(t) == wanted),
+            None,
+        )
+        if found is None and session is not None:
+            try:
+                found = await asyncio.to_thread(session.track, wanted.split(":")[-1])
+            except Exception:  # noqa: BLE001
+                found = None
+        if found:
+            seeds.append(dict(found))
+    elif isinstance(seed_track, dict) and seed_track.get("id"):
+        seeds.append(dict(seed_track))
+
+    seed_artist = payload.get("seed_artist")
+    if not seeds and seed_artist:
+        aid = None
+        if isinstance(seed_artist, dict):
+            aid = seed_artist.get("id") or seed_artist.get("artist_id")
+        else:
+            aid = str(seed_artist).strip()
+        if aid:
+            aid = str(aid)
+            tracks: List[Dict[str, Any]] = []
+            if session is not None:
+                tracks = await asyncio.to_thread(_artist_pool, session, aid, 24)
+            if tracks:
+                seeds.extend(dict(t) for t in tracks[:24])
+            else:
+                # No graph yet: keep the artist as a pure seed so the station
+                # can still be built when the session becomes available.
+                seeds.append(
+                    {
+                        "source": "taste",
+                        "id": f"artist:{aid}",
+                        "title": "",
+                        "artist": "",
+                        "artist_ids": [aid],
+                        "genre": "",
+                    }
+                )
+
+    if not seeds:
+        taste_ids = _seed_artist_ids(payload.get("seed_artists"))
+        if not taste_ids:
+            taste_ids = [a["id"] for a in store.read_taste_seeds().get("artists", []) if a.get("id")]
+        if taste_ids and session is not None:
+            for aid in taste_ids[:16]:
+                tracks = await asyncio.to_thread(_artist_pool, session, aid, 10)
+                if tracks:
+                    seeds.extend(dict(t) for t in tracks[:10])
+                else:
+                    seeds.append(
+                        {
+                            "source": "taste",
+                            "id": f"artist:{aid}",
+                            "title": "",
+                            "artist": "",
+                            "artist_ids": [aid],
+                            "genre": "",
+                        }
+                    )
+        if not seeds:
+            seeds = [dict(t) for t in wave.recent_seeds(likes)]
+
+    seeds.extend(_wave_genre_seeds(payload.get("seed_genres")))
+    return seeds
+
+
+async def _wave_ranked(
+    session: Any,
+    seeds: List[Dict[str, Any]],
+    mode: str,
+    filters: Dict[str, Any],
+    history: List[Dict[str, Any]],
+) -> tuple:
+    """Pool -> drift-adjusted ranking -> dislikes -> filters -> station slice."""
+    pool = await _wave_pool(session, seeds)
+    affinity = wave.drift_affinity(
+        pool["affinity"], history, similar=lambda aid: _similar_ids(session, aid)
+    )
+    liked = await _all_likes()
+    heard = {wave.track_key(t) for t in liked}
+    ranked = await asyncio.to_thread(
+        wave.rank_pool,
+        seeds,
+        pool["tracks"],
+        affinity,
+        pool["genres"],
+        (),
+        heard,
+        heard,
+    )
+    ranked = await asyncio.to_thread(wave.apply_dislike_weights, ranked, store.read_dislikes())
+    if isinstance(filters, dict) and (
+        str(filters.get("mood") or "any") != "any"
+        or str(filters.get("language") or "any") != "any"
+    ):
+        ranked = [t for t in ranked if wave.track_matches_filters(t, filters)]
+    sliced = wave.station_pool(mode, ranked, affinity, seeds, heard)
+    return pool, affinity, sliced, heard
+
+
+async def _wave_optional_soundcloud(
+    chosen: List[Dict[str, Any]], seeds: List[Dict[str, Any]], filters: Dict[str, Any], heard: set
+) -> List[Dict[str, Any]]:
+    """Mix a ~10% SoundCloud share in when the listener asked for it."""
+    if not filters.get("include_soundcloud") or not chosen:
+        return chosen
+    query = ""
+    for seed in seeds:
+        query = str(seed.get("artist") or seed.get("title") or "").split(",")[0].strip()
+        if query and not query.startswith("genre:"):
+            break
+    if not query:
+        return chosen
+    try:
+        extra = await asyncio.to_thread(sources.search, query, "soundcloud", max(3, len(chosen) // 4 + 1))
+    except Exception:  # noqa: BLE001
+        return chosen
+    extra = [
+        t
+        for t in (extra or [])
+        if isinstance(t, dict)
+        and t.get("id")
+        and wave.track_key(t) not in heard
+        and wave.track_matches_filters(t, {"language": filters.get("language", "any")})
+        and wave.dislike_factor(t, store.read_dislikes()) > 0
+    ]
+    return wave.mix_soundcloud(chosen, extra, share=0.10)
+
+
+@route(r"/api/wave/feedback")
+async def wave_feedback(_match, _query, body):
+    """Session feedback for our own station (drives Session Drift)."""
+    payload = _read_json(body) if body else {}
+    event = str(payload.get("type") or payload.get("event") or "").strip()
+    allowed = {"like", "unlike", "dislike", "undislike", "skip", "trackStarted", "trackFinished"}
+    if event not in allowed:
+        return _err(f"неизвестное событие: {event}", 422)
+    track = payload.get("track") if isinstance(payload.get("track"), dict) else {}
+    track_id = str(payload.get("track_id") or track.get("id") or "")
+    artists = track.get("artist_ids") or []
+    if isinstance(artists, str):
+        artists = [artists]
+    if not artists and track.get("artist_id"):
+        artists = [track["artist_id"]]
+    wave_state.setdefault("history", []).append(
+        {
+            "type": event,
+            "track_id": track_id,
+            "artist_ids": [str(a) for a in artists if a],
+            "at": time.time(),
+            "track": {"id": track_id, "artist_ids": [str(a) for a in artists if a]},
+        }
+    )
+    wave_state["history"] = wave_state["history"][-120:]
+    return _ok({"ok": True, "sessionId": wave_state.get("sessionId") or ""})
+
+
 @route(r"/api/wave/start")
 async def wave_start(_match, _query, body):
-    """Build a station from the likes and return the first batch."""
+    """Build a station from the seeds and return the first batch."""
     payload = _read_json(body) if body else {}
-    mode = str(payload.get("mode") or "main")
-    if mode not in wave.STATION_IDS:
-        mode = "main"
+    mode = wave.normalize_mode(str(payload.get("mode") or "main"))
+    # Three by default, matching the top-up size: a station is filled in small
+    # batches so nothing goes stale while it waits in the queue.
+    try:
+        count = int(payload.get("count") or 3)
+    except (TypeError, ValueError):
+        count = 3
+    count = max(1, min(30, count))
+    if isinstance(payload.get("filters"), dict):
+        wave_state["filters"] = _wave_filters_from(payload["filters"])
+    filters = dict(wave_state["filters"])
     try:
         likes = await _all_likes()
-        seeds = wave.recent_seeds(likes)
-        if not seeds:
-            return _err("для волны нужны любимые треки", 422)
-
         session = None
         try:
             session = require_yandex()
         except Exception:  # noqa: BLE001
             session = None
 
+        seeds = await _wave_seed_tracks(session, payload, likes)
+        if not seeds:
+            return _err("для волны нужны любимые треки", 422)
+
+        wave_state["mode"] = mode
+        wave_state["sessionId"] = os.urandom(8).hex()
+        wave_state["history"] = []
+        # A fresh start replaces the station's seed. The default taste station
+        # has none; a wave from a track/artist remembers it for every top-up.
+        wave_state["seed"] = _wave_seed_from(payload) or None
+        wave_state["updated"] = time.time()
+
         if session is None:
             # Without a Yandex session the graph is unavailable, so fall back to
             # the local library: still no genre search, just the liked tracks.
-            tracks = wave.recent_seeds(likes, 60)
+            pool_tracks = await asyncio.to_thread(wave.apply_dislike_weights, likes, store.read_dislikes())
+            pool_tracks = [t for t in pool_tracks if wave.track_matches_filters(t, filters)]
+            tracks = [dict(t) for t in pool_tracks]
             random.shuffle(tracks)
             return _ok(
                 {
                     "mode": mode,
                     "title": wave.title_for(mode),
-                    "tracks": tracks[: wave.CONFIG["batch"]],
+                    "tracks": tracks[:count],
                     "genres": [],
                     "seeds": len(seeds),
                     "source": "local",
+                    "sessionId": wave_state["sessionId"],
+                    "session_id": wave_state["sessionId"],
+                    "filters": filters,
+                    "exhausted": not tracks[:count],
                 }
             )
 
-        pool = await _wave_pool(session, seeds)
-        heard = {wave.track_key(t) for t in likes}
-        ranked = await asyncio.to_thread(
-            wave.rank_pool,
-            seeds,
-            pool["tracks"],
-            pool["affinity"],
-            pool["genres"],
-            (),
-            heard,
-            heard,
-        )
-        sliced = wave.station_pool(mode, ranked, pool["affinity"], seeds, heard)
-        chosen = await asyncio.to_thread(
-            wave.emit, sliced, wave.CONFIG["batch"], ()
-        )
+        pool, affinity, sliced, heard = await _wave_ranked(session, seeds, mode, filters, [])
+        chosen = await asyncio.to_thread(wave.emit, sliced, count, [])
+        chosen = await _wave_optional_soundcloud(chosen, seeds, filters, heard)
         if not chosen:
             return _err("волна не собралась", 502)
         return _ok(
@@ -569,6 +998,10 @@ async def wave_start(_match, _query, body):
                 "seeds": len(seeds),
                 "artists": len(pool["targets"]),
                 "source": "graph",
+                "sessionId": wave_state["sessionId"],
+                "session_id": wave_state["sessionId"],
+                "filters": filters,
+                "exhausted": False,
             }
         )
     except Exception as exc:  # noqa: BLE001
@@ -581,42 +1014,49 @@ async def wave_more(_match, _query, body):
 
     The caller sends what it has already played so the same track is never
     handed out twice; the station is therefore endless rather than a fixed
-    list that loops.
+    list that loops. Session feedback (likes, quick skips) shifts the seeds
+    and the affinity for this station only.
     """
     payload = _read_json(body) if body else {}
-    mode = str(payload.get("mode") or "main")
-    if mode not in wave.STATION_IDS:
-        mode = "main"
+    mode = wave.normalize_mode(str(payload.get("mode") or wave_state.get("mode") or "main"))
     played = [str(t) for t in (payload.get("played") or []) if t]
-    count = int(payload.get("count") or wave.CONFIG["batch"])
+    try:
+        count = int(payload.get("count") or wave.CONFIG["batch"])
+    except (TypeError, ValueError):
+        count = int(wave.CONFIG["batch"])
     count = max(1, min(30, count))
+    filters = dict(wave_state["filters"])
+    history = list(wave_state.get("history") or [])
     try:
         likes = await _all_likes()
-        seeds = wave.recent_seeds(likes)
+        session = require_yandex()
+        # The seed the caller sent wins; otherwise the station keeps its own
+        # (saved on start), so a top-up stays «by this track / artist».
+        seed_payload = _wave_seed_from(payload) or dict(wave_state.get("seed") or {})
+        seeds = await _wave_seed_tracks(session, seed_payload, likes)
         if not seeds:
             return _err("для волны нужны любимые треки", 422)
-        session = require_yandex()
-        pool = await _wave_pool(session, seeds)
-        heard = {wave.track_key(t) for t in likes}
-        ranked = await asyncio.to_thread(
-            wave.rank_pool,
-            seeds,
-            pool["tracks"],
-            pool["affinity"],
-            pool["genres"],
-            (),
-            heard,
-            heard,
-        )
-        sliced = wave.station_pool(mode, ranked, pool["affinity"], seeds, heard)
+        if wave.two_quick_skips(history):
+            # Two skips within ten seconds: move the seeds to the next artist.
+            shifted = wave.shift_seeds(seeds)
+            if shifted:
+                seeds = shifted
+            wave_state["history"] = []
+        pool, affinity, sliced, heard = await _wave_ranked(session, seeds, mode, filters, history)
         chosen = await asyncio.to_thread(wave.emit, sliced, count, played)
-
-        # Ran dry: widen the graph once before giving up, because a station
-        # that stops after thirty tracks is the thing this rewrite removes.
         if len(chosen) < count:
             extra = await _wave_expand(session, pool, seeds, heard, played, count - len(chosen))
             chosen.extend(extra)
-        return _ok({"mode": mode, "tracks": chosen, "exhausted": len(chosen) == 0})
+        chosen = await _wave_optional_soundcloud(chosen, seeds, filters, heard)
+        return _ok(
+            {
+                "mode": mode,
+                "tracks": chosen,
+                "exhausted": len(chosen) == 0,
+                "sessionId": wave_state.get("sessionId") or "",
+                "filters": filters,
+            }
+        )
     except Exception as exc:  # noqa: BLE001
         return _err(str(exc), 502)
 
@@ -708,19 +1148,222 @@ async def album_tracks(_match, _query, _body):
         return _err(str(exc), 502)
 
 
+# --------------------------------------------------------------- dislikes
+@route(r"/api/dislikes/list")
+async def dislikes_list(_match, _query, _body):
+    """The active dislikes with a freshly recomputed daysLeft."""
+    return _ok({"list": store.read_dislikes()})
+
+
+@route(r"/api/dislikes/add")
+async def dislikes_add(_match, _query, body):
+    payload = _read_json(body) if body else {}
+    if not isinstance(payload, dict):
+        payload = {}
+    track_id = str(payload.get("track_id") or "").strip()
+    artist_id = str(payload.get("artist_id") or "").strip()
+    if not track_id:
+        return _err("track_id required", 400)
+    # Accept both "yandex:123" and "123": the list stores the bare id, as the
+    # acceptance check writes one track_id per line.
+    track_id = track_id.split(":")[-1]
+    try:
+        result = store.add_dislike(track_id, artist_id)
+    except ValueError:
+        return _err("track_id required", 400)
+    LOG.info("dislike added %s", track_id)
+    return _ok(result)
+
+
+@route(r"/api/dislikes/clear")
+async def dislikes_clear(_match, _query, _body):
+    result = store.clear_dislikes()
+    LOG.info("dislikes cleared")
+    return _ok(result)
+
+
+# ------------------------------------------------------- listening history
+# SPEC_05 §4: local listening history, newest first on read. The record is
+# written by the renderer when a track has been heard long enough; these
+# routes only apply the threshold and keep the last 5000 entries.
+@route(r"/api/history/add")
+async def history_add(_match, _query, body):
+    data = _read_json(body)
+    if not isinstance(data, dict) or not data.get("track_id"):
+        return _err("track_id required", 400)
+    try:
+        played_ms = int(data.get("played_ms", 0) or 0)
+        duration_ms = int(data.get("duration_ms", 0) or 0)
+    except (TypeError, ValueError):
+        return _err("played_ms and duration_ms must be numbers", 400)
+    # Only a real listen is recorded: >25 s OR at least half of a known track.
+    if played_ms < 25000 and not (duration_ms and played_ms >= duration_ms * 0.5):
+        return _ok({"logged": False})
+    items = history_load()
+    items.append({
+        "track_id": str(data["track_id"]),
+        "title": data.get("title", ""),
+        "artists": data.get("artists", []),
+        "genres": data.get("genres", []),
+        "source": data.get("source", "yandex"),
+        "cover_url": data.get("cover_url", ""),
+        "played_ms": played_ms,
+        "timestamp": int(time.time()),
+        "from_potok": bool(data.get("from_potok", False)),
+    })
+    if len(items) > 5000:
+        items = items[-5000:]
+    history_save(items)
+    return _ok({"logged": True, "count": len(items)})
+
+
+@route(r"/api/history/list")
+async def history_list(_match, query, _body):
+    try:
+        limit = int((query.get("limit") or ["100"])[0])
+    except (TypeError, ValueError):
+        limit = 100
+    limit = max(1, min(5000, limit))
+    return _ok({"list": history_load()[-limit:][::-1]})
+
+
+@route(r"/api/history/clear")
+async def history_clear(_match, _query, _body):
+    history_save([])
+    return _ok({"ok": True})
+
+
 # ----------------------------------------------------------- external API
 @route(r"/api/search")
 async def unified_search(_match, query, _body):
     text = (query.get("q") or [""])[0].strip()
     source = (query.get("source") or ["soundcloud"])[0]
-    limit = int((query.get("limit") or ["20"])[0])
+    kind = (query.get("kind") or query.get("type") or [""])[0].strip().lower()
+    expand = (query.get("similar") or [""])[0] == "1"
+    limit = int((query.get("limit") or ["24"])[0])
     if not text:
         return _err("пустой запрос", 422)
+
+    if kind == "artist":
+        try:
+            session = require_yandex()
+            if expand:
+                seeds = [s.strip() for s in text.split("|") if s.strip()]
+                seen = set()
+                out = []
+                for name in seeds:
+                    hits = await asyncio.to_thread(session.search_artists, name, 1)
+                    if not hits:
+                        continue
+                    anchor = hits[0]
+                    aid = str(anchor.get("id") or "")
+                    if aid and aid not in seen:
+                        seen.add(aid)
+                        out.append(anchor)
+                    if aid:
+                        sim = await asyncio.to_thread(session.similar_artists, aid)
+                        for item in (sim or [])[:5]:
+                            sid = str(item.get("id") or "")
+                            if not sid or sid in seen:
+                                continue
+                            seen.add(sid)
+                            if not item.get("cover"):
+                                raw_cov = item.get("coverUri") or item.get("ogImage") or ""
+                                if isinstance(raw_cov, dict):
+                                    raw_cov = raw_cov.get("uri") or ""
+                                if raw_cov:
+                                    item["cover"] = "https://" + str(raw_cov).replace("%%", "400x400")
+                            out.append(item)
+                return _ok({"artists": out[:limit]})
+
+            artists = await asyncio.to_thread(session.search_artists, text, limit)
+            return _ok({"artists": artists})
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("artist search failed for %r: %s", text, exc)
+            return _ok({"artists": []})
+
     try:
         tracks = await asyncio.to_thread(sources.search, text, source, limit)
         return _ok({"tracks": tracks})
     except Exception as exc:  # noqa: BLE001
         return _err(str(exc), 502)
+
+# ------------------------------------------------------- streaming search
+# A search over SoundCloud or YouTube takes seconds, and waiting for the last
+# result before showing the first makes the window feel stuck. These routes
+# answer with newline-delimited JSON: one object per line, written as soon as a
+# track exists, so the list fills in while the rest is still being fetched.
+STREAM_ROUTES: List[tuple[re.Pattern, Any]] = []
+
+
+def stream_route(pattern: str):
+    def decorator(fn):
+        STREAM_ROUTES.append((re.compile(f"^{pattern}$"), fn))
+        return fn
+
+    return decorator
+
+
+async def _write_ndjson(out: "Writer", items) -> None:
+    """Send a chunked NDJSON response, one object per line."""
+    out.write_status(
+        200,
+        {
+            "Content-Type": "application/x-ndjson; charset=utf-8",
+            "Transfer-Encoding": "chunked",
+            "Cache-Control": "no-store",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
+    await out.flush()
+
+
+async def stream_into(out: "Writer", queue: "asyncio.Queue") -> None:
+    """Write queued objects until the producer sends the sentinel None.
+
+    Each object goes out as its own HTTP chunk, so the reader sees a line the
+    moment it is produced rather than at the end of the search.
+    """
+    while True:
+        item = await queue.get()
+        if item is None:
+            break
+        line = (json.dumps(item, ensure_ascii=False) + "\n").encode("utf-8")
+        await out.write(f"{len(line):X}\r\n".encode("ascii") + line + b"\r\n")
+        await out.flush()
+    # The terminating chunk is what tells the client the body is complete.
+    # An empty write is not enough and leaves the connection hanging.
+    await out.write(b"0\r\n\r\n")
+    await out.flush()
+
+
+@stream_route(r"/api/search/stream")
+async def search_stream(_match, query, _body, out: "Writer" = None):
+    text = (query.get("q") or [""])[0].strip()
+    source = (query.get("source") or ["soundcloud"])[0]
+    limit = int((query.get("limit") or ["20"])[0])
+    if not text:
+        await _write_ndjson(out, [])
+        await out.write(b"0\r\n\r\n")
+        await out.flush()
+        return
+    queue: asyncio.Queue = asyncio.Queue()
+
+    def producer() -> None:
+        try:
+            for track in sources.search_iter(text, source, limit):
+                asyncio.run_coroutine_threadsafe(queue.put(track), loop)
+        except Exception as exc:  # noqa: BLE001
+            asyncio.run_coroutine_threadsafe(
+                queue.put({"error": f"{type(exc).__name__}: {exc}"}), loop
+            )
+        finally:
+            asyncio.run_coroutine_threadsafe(queue.put(None), loop)
+
+    loop = asyncio.get_running_loop()
+    await _write_ndjson(out, [])
+    threading.Thread(target=producer, daemon=True).start()
+    await stream_into(out, queue)
 
 
 @route(r"/api/source/status")
@@ -736,23 +1379,69 @@ async def source_status(_match, _query, _body):
 # ---------------------------------------------------------------- streams
 async def _prepare_stream(track: Dict[str, Any]) -> Dict[str, Any]:
     """Resolve a track into a local proxy token."""
-    source = track.get("source") or ""
-    if source == "yandex":
-        session = require_yandex()
-        info = await asyncio.to_thread(session.stream_url, str(track.get("id")))
-        token = media_mod.media.put_direct(info["url"])
-        return {"token": token, "kind": "direct", "codec": info.get("codec")}
+    if isinstance(track.get("track"), dict):
+        track = track["track"]
 
-    resolved = await asyncio.to_thread(sources.resolve, track)
-    if resolved["kind"] == "hls":
-        # ffmpeg stalls on SoundCloud's HLS manifest here, so let yt-dlp
-        # download the audio instead of remuxing it.
-        download_track = dict(track)
-        download_track.setdefault("url", resolved.get("url") or track.get("url"))
-        token = media_mod.media.put_download(download_track, resolved["headers"])
-    else:
-        token = media_mod.media.put_direct(resolved["url"], resolved["headers"])
-    return {"token": token, "kind": resolved["kind"]}
+    source = str(track.get("source") or "").strip().lower()
+    raw_id = str(track.get("id") or "").strip()
+    url = str(track.get("url") or "").strip()
+
+    # 1. Яндекс Музыка
+    is_yandex_source = source in ("yandex", "ym", "ya", "yandex_music")
+    is_yandex_url = "music.yandex." in url or "yandex.ru/album/" in url
+    is_yandex_id = (
+        raw_id.startswith("yandex:")
+        or raw_id.isdigit()
+        or (":" in raw_id and all(part.isdigit() for part in raw_id.split(":", 1)))
+    )
+
+    if is_yandex_source or is_yandex_url or (not source and not url and is_yandex_id):
+        if raw_id.startswith("yandex:"):
+            track_id = raw_id.split(":", 1)[1]
+        elif ":" in raw_id:
+            track_id = raw_id.split(":", 1)[0]
+        else:
+            track_id = raw_id
+
+        session = require_yandex()
+        info = await asyncio.to_thread(session.stream_url, track_id)
+        normalized = dict(track, source="yandex", id=track_id)
+        token = media_mod.media.put_direct(info["url"], track=normalized)
+        return {"token": token, "kind": "direct", "codec": info.get("codec"), "track": normalized}
+
+    # 2. SoundCloud (всегда скачивается в локальный растущий файл, фронтенд ждёт kind="hls")
+    if (
+        source == "soundcloud"
+        or "soundcloud.com" in url
+        or raw_id.startswith("soundcloud:")
+    ):
+        sc_track = dict(track, source="soundcloud")
+        token = media_mod.media.put_download(sc_track)
+        return {"token": token, "kind": "hls", "codec": "aac", "track": sc_track}
+
+    # 3. YouTube и остальные источники
+    info = await asyncio.to_thread(sources.resolve, track)
+    if info.get("kind") == "hls":
+        token = media_mod.media.put_download(track, headers=info.get("headers"))
+        return {"token": token, "kind": "hls", "codec": "aac", "track": track}
+
+    token = media_mod.media.put_direct(
+        info["url"], headers=info.get("headers"), track=track
+    )
+    return {"token": token, "kind": "direct", "codec": "mp4", "track": track}
+
+@route(r"/api/prefetch")
+async def prefetch_next(_match, _query, body):
+    """Warm the cache for the next track; never blocks on the download."""
+    track = _read_json(body).get("track")
+    if not isinstance(track, dict) or not track:
+        return _err("нет трека", 422)
+    try:
+        token, cached = await asyncio.to_thread(media_mod.media.prefetch, track)
+    except Exception as exc:  # noqa: BLE001
+        return _err(f"{type(exc).__name__}: {exc}", 502)
+    LOG.info("prefetch start %s", track.get("id"))
+    return _ok({"token": token, "cached": bool(cached)})
 
 
 @route(r"/api/play/ready/([a-f0-9]+)")
@@ -762,10 +1451,13 @@ async def play_ready(match, _query, _body):
     if not entry:
         return _err("нет потока", 404)
     if entry.kind != "file":
-        return _ok({"ready": True, "done": True})
-    done = entry.ready.is_set() and bool(entry.file_path and entry.file_path.exists())
+        # Direct streams are ready the moment their token exists.
+        return _ok({"done": True, "bytes": 0, "total": 0})
+    done = entry.ready.is_set() and not entry.error and bool(entry.file_path and entry.file_path.exists())
     size = entry.file_path.stat().st_size if (entry.file_path and entry.file_path.exists()) else 0
-    return _ok({"ready": done, "done": done, "size": size, "error": entry.error})
+    # total == size while the file grows: the final length is unknown until
+    # the download is done, and "done" is what tells the client it is final.
+    return _ok({"done": done, "bytes": size, "total": size, "error": entry.error})
 
 
 @route(r"/api/play/resolve")
@@ -900,8 +1592,14 @@ async def serve_media(path: str, headers: Dict[str, str], writer) -> None:
             await writer.write(chunk)
 
 
-async def serve_ui(path: str, writer) -> None:
-    """Serve index.html / css / js / fonts from the ui folder."""
+async def serve_ui(path: str, writer) -> bool:
+    """Serve index.html / css / js / fonts from the ui folder.
+
+    Returns False only for paths that are not UI files at all, so the router
+    can fall through to the API routes. A UI path whose file is missing or
+    forbidden has already been answered (plain 404/403) and reports True: the
+    caller must not write a second status line on top of that reply.
+    """
     root = (Path(__file__).resolve().parent.parent / "ui").resolve()
     relative = "index.html" if path in ("/", "/index.html") else path.lstrip("/")
     target = (root / relative).resolve()
@@ -910,11 +1608,11 @@ async def serve_ui(path: str, writer) -> None:
     if root not in target.parents and target != root:
         writer.write_status(403, {"Content-Type": "text/plain"})
         await writer.write(b"forbidden")
-        return
+        return True
     if not target.is_file():
         writer.write_status(404, {"Content-Type": "text/plain"})
         await writer.write(b"not found")
-        return
+        return True
 
     suffix = target.suffix.lower()
     ctype = {
@@ -944,6 +1642,7 @@ async def serve_ui(path: str, writer) -> None:
         },
     )
     await writer.write(data)
+    return True
 
 
 async def serve_stream(token: str, headers: Dict[str, str], writer) -> None:
@@ -952,6 +1651,11 @@ async def serve_stream(token: str, headers: Dict[str, str], writer) -> None:
     The CORS header is what lets the renderer pull the bytes into an
     AudioBuffer / MediaElementSource without tainting it, which the
     equalizer depends on.
+
+    A file that is still downloading is served incrementally: whatever bytes
+    are on disk are written out at once, without waiting for a fixed prebuffer.
+    Such a reply has no total length (chunked, ``X-Aurora-Partial: 1``) and the
+    client trusts the track metadata for its duration.
     """
     entry = media_mod.media.get(token)
     if not entry:
@@ -961,96 +1665,29 @@ async def serve_stream(token: str, headers: Dict[str, str], writer) -> None:
 
     common = {
         "Access-Control-Allow-Origin": "*",
-        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges",
+        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, X-Aurora-Partial, X-Aurora-Duration",
         "Accept-Ranges": "bytes",
         "Cache-Control": "no-store",
     }
 
     if entry.kind == "file":
-        # A finished file is served like any local file: real length and Range
-        # support, which is what gives the player a duration and working seek.
-        if entry.ready.is_set() and entry.file_path and entry.file_path.exists():
-            total = entry.file_path.stat().st_size
-            start, end = _parse_range(headers.get("range"), total)
-            length = max(0, end - start + 1)
-            writer.write_status(
-                206 if (start > 0 or length < total) else 200,
-                {
-                    "Content-Type": "audio/mp4",
-                    "Content-Length": str(length),
-                    "Content-Range": f"bytes {start}-{end}/{total}",
-                    **common,
-                },
-            )
-            sent = 0
-            with open(entry.file_path, "rb") as fh:
-                fh.seek(start)
-                while sent < length:
-                    chunk = fh.read(min(128 * 1024, length - sent))
-                    if not chunk:
-                        break
-                    sent += len(chunk)
-                    await writer.write(chunk)
-            return
-
-        ready = await asyncio.to_thread(media_mod.media.wait_prebuffered, entry, 128 * 1024, 75)
-        if not ready or entry.file_path is None or not entry.file_path.exists():
-            writer.write_status(502, {"Content-Type": "text/plain", **common})
-            await writer.write(b"stream not ready")
-            return
-
-        # Still downloading: the total size is unknown, so stream what exists
-        # as chunked 200. The UI reloads the source once the file is complete.
-        writer.write_status(
-            200,
-            {
-                "Content-Type": "audio/mp4",
-                "Transfer-Encoding": "chunked",
-                "Accept-Ranges": "none",
-                **common,
-            },
-        )
+        # One reader more, for cleanup(): a file being sent must not disappear.
+        with entry.lock:
+            entry.refs += 1
         try:
-            with open(entry.file_path, "rb") as fh:
-                idle = 0
-                while True:
-                    chunk = fh.read(128 * 1024)
-                    if chunk:
-                        idle = 0
-                        await writer.write(_chunk(chunk))
-                        continue
-                    if entry.ready.is_set() and fh.tell() >= entry.file_path.stat().st_size:
-                        break           # download done and fully sent
-                    idle += 1
-                    if idle > 1200:      # ~2 minutes with no new bytes
-                        break
-                    await asyncio.sleep(0.1)
-        except Exception:  # noqa: BLE001
-            pass
-        await writer.write(b"0\r\n\r\n")
+            await _serve_file_entry(entry, headers, writer, common)
+        finally:
+            with entry.lock:
+                entry.refs -= 1
         return
 
     # direct proxy
     start, end = _parse_range(headers.get("range"), -1)
-    try:
-        upstream_headers = dict(entry.headers)
-        if start >= 0:
-            upstream_headers["Range"] = f"bytes={start}-{'' if end < 0 else end}"
-        import requests
-
-        resp = await asyncio.to_thread(
-            requests.get,
-            entry.url,
-            headers=upstream_headers,
-            stream=True,
-            timeout=40,
-            allow_redirects=True,
-        )
-    except Exception as exc:  # noqa: BLE001
+    resp = await _upstream_direct(entry, headers, start, end)
+    if resp is None:
         writer.write_status(502, {"Content-Type": "text/plain", **common})
-        await writer.write(str(exc).encode())
+        await writer.write(b"upstream unavailable")
         return
-
     status = resp.status_code if resp.status_code in (200, 206) else 502
     out_headers = {
         "Content-Type": resp.headers.get("Content-Type", "audio/mpeg"),
@@ -1068,6 +1705,170 @@ async def serve_stream(token: str, headers: Dict[str, str], writer) -> None:
         pass
     finally:
         resp.close()
+
+
+async def _upstream_direct(entry, headers: Dict[str, str], start: int, end: int):
+    """Open the upstream direct stream; on a dead CDN URL re-resolve once."""
+    import requests
+
+    async def open_once() -> "requests.Response":
+        upstream_headers = dict(entry.headers)
+        if start >= 0:
+            upstream_headers["Range"] = f"bytes={start}-{'' if end < 0 else end}"
+        return await asyncio.to_thread(
+            requests.get,
+            entry.url,
+            headers=upstream_headers,
+            stream=True,
+            timeout=40,
+            allow_redirects=True,
+            proxies=media_mod.media._proxies(),
+        )
+
+    try:
+        resp = await open_once()
+    except Exception:  # noqa: BLE001
+        return None
+    if resp.status_code not in (403, 404, 410) or not entry.track or entry.track.get("source") == "yandex":
+        return resp
+    # The CDN link in the cache has expired (they are signed and short-lived).
+    # Forget it, resolve the track once more and retry with the fresh URL.
+    try:
+        resp.close()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        sources.invalidate_resolve(entry.track)
+        fresh = await asyncio.to_thread(sources.resolve, entry.track, True)
+    except Exception:  # noqa: BLE001
+        return None
+    if fresh.get("kind") != "direct":
+        return None
+    entry.url = fresh.get("url") or entry.url
+    entry.headers = fresh.get("headers") or entry.headers
+    try:
+        return await open_once()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def _serve_file_entry(entry, headers: Dict[str, str], writer, common: Dict[str, str]) -> None:
+    """Serve a downloaded file: finished -> Range; still growing -> chunked."""
+    path = entry.file_path
+    if path is None:
+        writer.write_status(502, {"Content-Type": "text/plain", **common})
+        await writer.write(b"stream not ready")
+        return
+    # A finished file is served like any local file: real length and Range
+    # support, which is what gives the player a duration and working seek.
+    if entry.ready.is_set() and path.exists():
+        if entry.error:
+            writer.write_status(502, {"Content-Type": "text/plain", **common})
+            await writer.write(entry.error.encode("utf-8"))
+            return
+        await _send_finished_file(entry, path, headers, writer, common)
+        return
+
+    # Still downloading: the bytes arrive in the staging file next to the
+    # canonical one. Send whatever is there right now, without a fixed prebuffer
+    # and without a total length; the client reloads the source when ready.
+    part = entry.part_path
+    if entry.ready.is_set() and not entry.error and path.exists():
+        # The download finished between the checks above and this line.
+        await _send_finished_file(entry, path, headers, writer, common)
+        return
+    # The token is handed out before the first byte exists. Give the download
+    # a moment to put its init + first segments on disk instead of failing at
+    # once with "not ready": this is the zero-prebuffer wait, not a fixed size.
+    deadline = time.time() + 15.0
+    while part is not None and not (part.exists() and part.stat().st_size > 0):
+        if entry.error or entry.written.is_set() or time.time() >= deadline:
+            break
+        await asyncio.sleep(0.02)
+    if entry.error or part is None or not part.exists():
+        writer.write_status(502, {"Content-Type": "text/plain", **common})
+        await writer.write(b"stream not ready")
+        return
+    track = entry.track or {}
+    writer.write_status(
+        200,
+        {
+            **common,
+            "Content-Type": "audio/mp4",
+            "Transfer-Encoding": "chunked",
+            "Accept-Ranges": "none",
+            "X-Aurora-Partial": "1",
+            "X-Aurora-Duration": str(int(track.get("duration") or 0)),
+        },
+    )
+    LOG.info("partial stream start token=%s", entry.token)
+    sent = 0
+    try:
+        with open(part, "rb") as fh:
+            idle = 0
+            while True:
+                chunk = fh.read(64 * 1024)
+                if chunk:
+                    idle = 0
+                    sent += len(chunk)
+                    await writer.write(_chunk(chunk))
+                    continue
+                if entry.error:
+                    break
+                if entry.written.is_set():
+                    # No more staging bytes will come: the download either
+                    # failed or moved on to faststart. The remuxed file is a
+                    # different byte stream, so this reply ends here and the
+                    # client swaps to the canonical file when ready says done.
+                    try:
+                        remaining = part.stat().st_size
+                    except OSError:
+                        remaining = sent
+                    if sent >= remaining:
+                        break
+                idle += 1
+                if idle > 1200:         # ~24 s without new bytes
+                    break
+                await asyncio.sleep(0.02)
+    except Exception:  # noqa: BLE001
+        return
+    try:
+        await writer.write(b"0\r\n\r\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def _send_finished_file(entry, path, headers: Dict[str, str], writer, common: Dict[str, str]) -> None:
+    """A complete local file: real Content-Length and Range support."""
+    try:
+        total = path.stat().st_size
+    except OSError:
+        writer.write_status(404, {"Content-Type": "text/plain", **common})
+        await writer.write(b"stream file gone")
+        return
+    start, end = _parse_range(headers.get("range"), total)
+    length = max(0, end - start + 1)
+    writer.write_status(
+        206 if (start > 0 or length < total) else 200,
+        {
+            "Content-Type": "audio/mp4",
+            "Content-Length": str(length),
+            "Content-Range": f"bytes {start}-{end}/{total}",
+            **common,
+        },
+    )
+    try:
+        sent = 0
+        with open(path, "rb") as fh:
+            fh.seek(start)
+            while sent < length:
+                chunk = fh.read(min(128 * 1024, length - sent))
+                if not chunk:
+                    break
+                sent += len(chunk)
+                await writer.write(chunk)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _chunk(payload: bytes) -> bytes:
@@ -1092,157 +1893,40 @@ def _parse_range(value: Optional[str], total: int) -> tuple[int, int]:
     return start, end
 
 
-# ------------------------------------------------------------------ server
-class Writer:
-    def __init__(self, writer: asyncio.StreamWriter) -> None:
-        self._writer = writer
-        self._started = False
 
-    def write_status(self, status: int, headers: Dict[str, str]) -> None:
-        from http import HTTPStatus
-
-        try:
-            phrase = HTTPStatus(status).phrase
-        except ValueError:
-            phrase = "OK"
-        lines = [f"HTTP/1.1 {status} {phrase}"]
-        has_type = any(k.lower() == "content-type" for k in headers)
-        if not has_type:
-            headers["Content-Type"] = "application/json; charset=utf-8"
-        for key, value in headers.items():
-            lines.append(f"{key}: {value}")
-        lines.append("Connection: close")
-        lines.append("")
-        lines.append("")
-        self._writer.write("\r\n".join(lines).encode("latin-1"))
-        self._started = True
-
-    async def write(self, chunk: bytes) -> None:
-        self._writer.write(chunk)
-        await self._writer.drain()
-
-    async def json(self, status: int, payload: Any) -> None:
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.write_status(
-            status,
-            {
-                "Content-Type": "application/json; charset=utf-8",
-                "Content-Length": str(len(body)),
-                "Access-Control-Allow-Origin": "*",
-            },
-        )
-        await self.write(body)
-
-    async def drain(self) -> None:
-        await self._writer.drain()
-        self._writer.close()
-        try:
-            await self._writer.wait_closed()
-        except Exception:  # noqa: BLE001
-            pass
+async def _stream_route(path: str, headers: Dict[str, str], out) -> None:
+    await serve_stream(path.split("/", 2)[-1], headers, out)
 
 
-async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-    try:
-        await _route_client(reader, writer)
-    except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
-        # Browsers drop audio connections all the time (seeking, switching
-        # tracks). That is normal traffic, not an error worth logging.
-        pass
-    finally:
-        try:
-            writer.close()
-        except Exception:  # noqa: BLE001
-            pass
-
-
-async def _route_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-    out = Writer(writer)
-    try:
-        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=10)
-    except Exception:  # noqa: BLE001
-        writer.close()
-        return
-
-    try:
-        text = head.decode("latin-1")
-        lines = text.split("\r\n")
-        method, target, _version = lines[0].split(" ", 2)
-        headers = {}
-        for line in lines[1:]:
-            if not line or ":" not in line:
-                continue
-            key, value = line.split(":", 1)
-            headers[key.strip().lower()] = value.strip()
-        length = int(headers.get("content-length") or 0)
-    except Exception:  # noqa: BLE001
-        await out.json(400, {"error": "плохой запрос"})
-        await out.drain()
-        return
-
-    body = b""
-    if length:
-        try:
-            body = await asyncio.wait_for(reader.readexactly(length), timeout=20)
-        except Exception:  # noqa: BLE001
-            body = b""
-
-    parsed = urlparse(target)
-    path = parsed.path
-    query = parse_qs(parsed.query)
-
-    if method == "OPTIONS":
-        out.write_status(
-            204,
-            {
-                "Access-Control-Allow-Origin": "*",
-                "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-                "Access-Control-Allow-Headers": "Content-Type, Range",
-            },
-        )
-        await out.drain()
-        return
-
-    if path.startswith("/media/cover/"):
-        await serve_media(path, headers, out)
-        await out.drain()
-        return
-
-    if path.startswith("/stream/"):
-        token = path.split("/", 2)[-1]
-        await serve_stream(token, headers, out)
-        await out.drain()
-        return
-
-    # The UI is served from here too: ES modules over file:// are blocked
-    # by CORS, so the window loads http://127.0.0.1:<port>/ instead.
+async def _ui_route(path: str, out) -> bool:
     if path == "/" or path.startswith("/css/") or path.startswith("/js/") \
             or path.startswith("/fonts/") or path.startswith("/img/") \
             or path == "/index.html":
-        await serve_ui(path, out)
-        await out.drain()
-        return
+        return await serve_ui(path, out)
+    return False
 
-    for pattern, handler in ROUTES:
-        match = pattern.match(path)
-        if not match:
-            continue
-        try:
-            status, payload = await handler(match, query, body)
-        except Exception as exc:  # noqa: BLE001
-            LOG.exception("route %s failed", path)
-            status, payload = 500, {"error": f"{type(exc).__name__}: {exc}"}
-        await out.json(status, payload)
-        await out.drain()
-        return
 
-    await out.json(404, {"error": "не найдено"})
-    await out.drain()
+async def _media_route(path: str, headers: Dict[str, str], out) -> None:
+    await serve_media(path, headers, out)
 
 
 async def amain(port: int) -> None:
     restore_yandex()
-    server = await asyncio.start_server(handle_client, HOST, port, backlog=64)
+    # Files left by earlier runs are never referenced again: drop those > 24 h.
+    try:
+        media_mod.media.purge_stale_files(24 * 3600)
+    except Exception:  # noqa: BLE001
+        pass
+    server = await http_server.serve(
+        ROUTES,
+        STREAM_ROUTES,
+        stream=_stream_route,
+        media=_media_route,
+        ui=_ui_route,
+        host=HOST,
+        port=port,
+        log=LOG,
+    )
     LOG.info("сервис слушает http://%s:%d", HOST, port)
     stop = asyncio.Event()
 

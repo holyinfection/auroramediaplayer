@@ -53,7 +53,7 @@
       <aside class="sidebar">
         <nav class="nav" aria-label="Разделы">
           <button class="nav__item" data-goto="wave">
-            <span class="nav__icon" data-icon="wave"></span><span>Волна</span>
+            <span class="nav__icon" data-icon="home"></span><span>Главная</span>
           </button>
           <button class="nav__item" data-goto="search">
             <span class="nav__icon" data-icon="search"></span><span>Поиск</span>
@@ -95,31 +95,110 @@
       <main class="main">
         <!-- ------------------------------------------------------- my wave -->
         <section class="view" data-view="wave" hidden>
-          <header class="page-head">
-            <div class="page-head__lead">
-              <h2 class="page-title">Волна</h2>
-              <span class="page-head__hint" data-wave-station>бесконечный поток по вашим исполнителям</span>
+          <!-- One compact header for both stations (SPEC_03 V-14): the title
+               and a one-line subtitle on the left, the source switch and the
+               active station's single action on the right. It replaces the
+               separate page heading, the loose tab pill and the big Yandex card. -->
+          <header class="home-head">
+            <div class="home-head__lead">
+              <h2 class="home-head__title" data-home-title>Поток</h2>
+              <span class="home-head__hint" data-wave-station>бесконечный поток по вашим исполнителям</span>
             </div>
-            <div class="page-head__side">
-              <button class="btn btn--ghost" data-action="wave-refresh" title="Собрать заново">
-                <span data-icon="shuffle"></span>
-                Обновить подбор
-              </button>
+            <div class="home-head__tools">
+              <div class="home-switch" role="tablist" aria-label="Источник потока">
+                <button class="home-switch__btn" id="home-tab-tide" data-home-source="tide" role="tab" aria-selected="true" aria-controls="home-panel-tide" tabindex="0">
+                  <span class="home-switch__title">Поток</span>
+                  <span class="home-switch__badge">Beta</span>
+                </button>
+                <button class="home-switch__btn" id="home-tab-wave" data-home-source="wave" role="tab" aria-selected="false" aria-controls="home-panel-wave" tabindex="-1">
+                  <span class="home-switch__title">Моя волна</span>
+                  <span class="home-switch__badge home-switch__badge--yandex">Яндекс</span>
+                </button>
+              </div>
+              <div class="home-head__actions">
+                <button class="btn" data-action="wave-refresh" title="Собрать заново">
+                  <span data-icon="shuffle"></span>
+                  Обновить подбор
+                </button>
+                <button class="btn btn--primary" data-action="ywave-start" hidden>
+                  <span data-icon="play"></span>
+                  Включить волну
+                </button>
+              </div>
             </div>
           </header>
 
-          <div class="waves" data-wave-list></div>
+          <!-- ------------------------------------------------------- the tide -->
+          <div class="home-panel" id="home-panel-tide" role="tabpanel" aria-labelledby="home-tab-tide" data-home-panel="tide">
+            <!-- SPEC_04 §4.1: vibe and language narrow the station; SoundCloud is
+                 a rare seasoning, so it is one extra toggle rather than a third row. -->
+            <div class="wave-filters" data-wave-filters aria-label="Настройки Потока">
+              <div class="wave-filters__group" role="group" aria-label="Вайб">
+                <span class="wave-filters__label">Вайб</span>
+                <button type="button" class="wave-chip" data-filter="mood" data-value="any" aria-pressed="true">Любое</button>
+                <button type="button" class="wave-chip" data-filter="mood" data-value="active" aria-pressed="false">Бодрое</button>
+                <button type="button" class="wave-chip" data-filter="mood" data-value="calm" aria-pressed="false">Спокойное</button>
+                <button type="button" class="wave-chip" data-filter="mood" data-value="sad" aria-pressed="false">Мрачное</button>
+              </div>
+              <div class="wave-filters__group" role="group" aria-label="Язык">
+                <span class="wave-filters__label">Язык</span>
+                <button type="button" class="wave-chip" data-filter="language" data-value="any" aria-pressed="true">Все</button>
+                <button type="button" class="wave-chip" data-filter="language" data-value="ru" aria-pressed="false">Русское</button>
+                <button type="button" class="wave-chip" data-filter="language" data-value="foreign" aria-pressed="false">Иностранное</button>
+              </div>
+              <button type="button" class="wave-chip wave-chip--soundcloud" data-filter="include_soundcloud" data-value="true" aria-pressed="false" title="Примерно каждый десятый трек — из SoundCloud">SoundCloud <span class="wave-chip__note">· редко</span></button>
+            </div>
 
-          <!-- The cards are doors, not a queue. This says what happens when one
-               is opened, so the space under them has a reason to be empty. -->
-          <p class="waves__lead" data-wave-lead>
-            Волна собирается из ваших любимых треков: она берёт исполнителей, находит похожих
-            и играет то, что рядом с ними. Поток не заканчивается — когда очередь подходит
-            к концу, Волна продолжает себя сама.
-          </p>
+            <div class="waves" data-wave-list></div>
 
-          <div class="wave-result" data-wave-result hidden>
-            <div class="results results--list" data-wave-results></div>
+            <!-- The cards are doors, not a queue. This says what happens when one
+                 is opened, so the space under them has a reason to be empty. -->
+            <p class="waves__lead" data-wave-lead>
+              Поток собирается из ваших любимых треков: он берёт исполнителей, находит похожих
+              и играет то, что рядом с ними. Он не заканчивается — когда очередь подходит
+              к концу, станция продолжает себя сама.
+            </p>
+
+            <div class="wave-result" data-wave-result hidden>
+              <div class="results results--list" data-wave-results></div>
+            </div>
+          </div>
+
+          <!-- -------------------------------------------------- yandex wave -->
+          <div class="home-panel" id="home-panel-wave" role="tabpanel" aria-labelledby="home-tab-wave" data-home-panel="wave" hidden>
+            <div class="ywave" data-ywave>
+              <div class="ywave__state" data-ywave-state hidden></div>
+
+              <div class="ywave__settings" data-ywave-settings>
+                <div class="ywave__field">
+                  <label class="ywave__label" for="ywave-diversity">Разнообразие</label>
+                  <select class="ywave__select" id="ywave-diversity" data-ywave-diversity>
+                    <option value="">Обычное</option>
+                    <option value="favorite">Знакомое</option>
+                    <option value="discover">Новое</option>
+                    <option value="popular">Популярное</option>
+                  </select>
+                </div>
+                <div class="ywave__field">
+                  <label class="ywave__label" for="ywave-mood">Настроение</label>
+                  <select class="ywave__select" id="ywave-mood" data-ywave-mood>
+                    <option value="">Любое</option>
+                    <option value="calm">Спокойное</option>
+                    <option value="sad">Грустное</option>
+                    <option value="active">Активное</option>
+                  </select>
+                </div>
+                <div class="ywave__field">
+                  <label class="ywave__label" for="ywave-language">Язык</label>
+                  <select class="ywave__select" id="ywave-language" data-ywave-language>
+                    <option value="">Любой</option>
+                    <option value="russian">Русский</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="ywave__list" data-ywave-list></div>
+            </div>
           </div>
         </section>
 
@@ -152,6 +231,9 @@
                   <div class="now__art">
                     <div class="artifact__cover">
                       <img data-now-cover alt="" />
+                      <!-- Mini-type visualizer on the artwork. Clipped by the
+                           cover's own rounded box, so it has to be inside it. -->
+                      <canvas class="coverviz" data-coverviz aria-hidden="true" hidden></canvas>
                       <div class="artifact__fallback" data-now-cover-fallback>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg>
                       </div>
@@ -159,9 +241,16 @@
                   </div>
 
                   <div class="now__meta">
-                    <div class="artifact__source" data-now-source hidden></div>
-                    <h1 class="artifact__title" data-now-title>—</h1>
-                    <div class="now__artists" data-now-artists></div>
+                    <!-- The logo and the words share one row: the service sits to
+                         the left of the title and artists so the eye reads
+                         "where it came from, what it is, who made it" in order. -->
+                    <div class="now__heading">
+                      <div class="artifact__source" data-now-source hidden></div>
+                      <div class="now__heading__text">
+                        <h1 class="artifact__title" data-now-title>—</h1>
+                        <div class="now__artists" data-now-artists></div>
+                      </div>
+                    </div>
                   </div>
 
                   <div class="now__transport">
@@ -179,6 +268,18 @@
                       <div class="transport__side transport__side--right">
                         <button class="iconbtn" data-action="next" aria-label="Следующий трек"><span data-icon="next"></span></button>
                         <button class="iconbtn" data-action="toggle-eq" aria-label="Эквалайзер"><span data-icon="sliders"></span></button>
+                        <!-- Volume sits after the equalizer, as in the bar, but
+                             shows its slider inline: the full player has room
+                             for it, so it does not need to be hidden behind a
+                             hover popover. -->
+                        <div class="now__volume volume--inline">
+                          <button class="iconbtn" data-action="toggle-mute" aria-label="Звук"><span data-icon="volume" data-volume-icon></span></button>
+                          <div class="volume__slider volume__slider--inline" data-volume-slider>
+                            <div class="volume__rail"><div class="volume__fill" data-volume-fill></div></div>
+                            <div class="volume__head" data-volume-head></div>
+                            <input type="range" class="volume__input" min="0" max="200" step="2" value="160" data-volume aria-label="Громкость" />
+                          </div>
+                        </div>
                       </div>
                     </div>
                     <div class="timeline">
@@ -192,6 +293,8 @@
                     <div class="now__actions">
                       <button class="btn btn--quiet" data-action="like-track"><span data-icon="heart"></span><span>В лайки</span></button>
                       <button class="btn btn--quiet" data-action="add-to-playlist"><span data-icon="plus"></span><span>В плейлист</span></button>
+                      <button class="btn btn--quiet" data-action="wave-from-track" title="Поток по этому треку"><span data-icon="wave"></span><span>Поток по треку</span></button>
+                      <button class="btn btn--quiet now__dislike" data-action="dislike-track" aria-label="Не то" aria-pressed="false" title="Не то"><span data-icon="thumbDown"></span><span>Не то</span></button>
                     </div>
                   </div>
                 </div>
@@ -212,20 +315,44 @@
         <section class="view" data-view="search" hidden>
           <header class="page-head">
             <h2 class="page-title">Поиск</h2>
-            <div class="segs" data-search-segs>
-              <button class="seg is-active" data-source="yandex">Яндекс</button>
-              <button class="seg" data-source="soundcloud">SoundCloud</button>
-              <button class="seg" data-source="youtube">YouTube</button>
+            <!-- The real brand marks, not redrawn glyphs: these are the files
+                 already shipped in ui/img for the sidebar. -->
+            <div class="searchsources" data-search-segs role="tablist" aria-label="Источник">
+              <button class="searchsources__btn is-active" data-source="yandex" role="tab"
+                      aria-selected="true" aria-label="Яндекс Музыка" title="Яндекс Музыка">
+                <img src="img/yandex.svg" alt="" />
+              </button>
+              <button class="searchsources__btn" data-source="soundcloud" role="tab"
+                      aria-selected="false" aria-label="SoundCloud" title="SoundCloud">
+                <img src="img/soundcloud.svg" alt="" />
+              </button>
+              <button class="searchsources__btn" data-source="youtube" role="tab"
+                      aria-selected="false" aria-label="YouTube Music" title="YouTube Music">
+                <img src="img/youtube.svg" alt="" />
+              </button>
             </div>
           </header>
           <form class="searchbar" data-search-form autocomplete="off">
             <span class="searchbar__icon" data-icon="search"></span>
             <input type="search" placeholder="Трек, артист или альбом" data-search-input />
-            <kbd class="kbd">Enter</kbd>
           </form>
           <div class="artists-row" data-search-artists hidden></div>
           <div class="results results--list" data-search-results>
-            <div class="hint" data-search-hint>Введите запрос — результаты придут из выбранного источника.</div>
+            <div class="search-empty" data-search-hint>
+              <span class="search-empty__icon" data-icon="search"></span>
+              <span class="search-empty__title">Начните с любого трека или артиста</span>
+              <span class="search-empty__text">Строки появятся здесь по мере ответа источника — ждать весь список не нужно.</span>
+              <!-- The tab used to be mostly blank under one grey sentence.
+                   These fill it with something to press instead of dead air. -->
+              <div class="search-empty__chips" data-search-suggestions>
+                <button class="chip" data-suggest="kizaru">kizaru</button>
+                <button class="chip" data-suggest="onda andar">onda andar</button>
+                <button class="chip" data-suggest="morgenshtern">morgenshtern</button>
+                <button class="chip" data-suggest="платина">платина</button>
+                <button class="chip" data-suggest="lil peep">lil peep</button>
+                <button class="chip" data-suggest="sorrow">sorrow</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -245,6 +372,7 @@
             </div>
             <div class="artist-hero__copy">
               <h3 class="artist-hero__title" data-artist-title>—</h3>
+              <button class="btn btn--quiet artist-hero__wave" data-action="wave-from-artist" data-artist-id="" hidden><span data-icon="wave"></span><span>Поток по артисту</span></button>
             </div>
           </div>
 
@@ -336,6 +464,9 @@
             </div>
             <div class="page-head__side">
               <span class="mono dim" data-playlist-count>0 треков</span>
+              <button class="iconbtn" data-action="rename-playlist" aria-label="Переименовать плейлист" title="Переименовать плейлист">
+                <span data-icon="edit"></span>
+              </button>
               <button class="iconbtn" data-action="play-open-playlist" aria-label="Играть плейлист" title="Играть плейлист">
                 <span data-icon="play"></span>
               </button>
@@ -348,6 +479,10 @@
           <header class="page-head">
             <div class="page-head__lead">
               <h2 class="page-title">Настройки</h2>
+            </div>
+            <div class="page-head__side">
+              <button class="btn btn--quiet" data-action="open-history">Недавно играло</button>
+              <button class="btn btn--quiet" data-action="open-recap">Итоги (Recap)</button>
             </div>
           </header>
 
@@ -443,29 +578,107 @@
                   </div>
                   <span class="mono dim" data-viz-state>вкл</span>
                 </div>
-                <div class="viz-modes" role="radiogroup" aria-label="Вид визуализатора">
-                  <button class="viz-mode" data-viz-mode="bars" role="radio" aria-checked="false">
-                    <span class="viz-mode__preview viz-mode__preview--bars" aria-hidden="true"></span>
+                <div class="viz-modes" role="radiogroup" aria-label="Где рисуется визуализатор">
+                  <button class="viz-mode" data-viz-type="mini" role="radio" aria-checked="false">
+                    <span class="viz-mode__preview viz-mode__preview--mini" aria-hidden="true"></span>
                     <span class="viz-mode__text">
-                      <span class="viz-mode__title">Полосы по краям</span>
-                      <span class="viz-mode__note">Узкие колонки вдоль левого и правого края</span>
+                      <span class="viz-mode__title">Плеер</span>
+                      <span class="viz-mode__note">Внизу мини-плеера и на обложке</span>
                     </span>
                   </button>
-                  <button class="viz-mode" data-viz-mode="center" role="radio" aria-checked="false">
+                  <button class="viz-mode" data-viz-type="edges" role="radio" aria-checked="false">
+                    <span class="viz-mode__preview viz-mode__preview--edges" aria-hidden="true"></span>
+                    <span class="viz-mode__text">
+                      <span class="viz-mode__title">По краям окна</span>
+                      <span class="viz-mode__note">Полосы и фейд вдоль выбранных сторон</span>
+                    </span>
+                  </button>
+                  <button class="viz-mode" data-viz-type="center" role="radio" aria-checked="false">
                     <span class="viz-mode__preview viz-mode__preview--center" aria-hidden="true"></span>
                     <span class="viz-mode__text">
-                      <span class="viz-mode__title">По центру</span>
-                      <span class="viz-mode__note">Свечение за содержимым, как в Яндекс Музыке</span>
-                    </span>
-                  </button>
-                  <button class="viz-mode" data-viz-mode="fade" role="radio" aria-checked="false">
-                    <span class="viz-mode__preview viz-mode__preview--fade" aria-hidden="true"></span>
-                    <span class="viz-mode__text">
-                      <span class="viz-mode__title">Сплошной фейд</span>
-                      <span class="viz-mode__note">Свечение по всем четырём краям без полос</span>
+                      <span class="viz-mode__title">По центру окна</span>
+                      <span class="viz-mode__note">Круг с волной по границе</span>
                     </span>
                   </button>
                 </div>
+
+                <!-- Player type: its two places are switched independently, so
+                     the strip and the artwork can be on in any combination. -->
+                <div class="viz-only-mini" data-viz-only="mini" hidden>
+                  <div class="switch-row">
+                    <div class="switch-row__copy">
+                      <span class="switch-row__title">В мини-плеере</span>
+                      <span class="switch-row__note">Полоса по нижней границе плеера.</span>
+                    </div>
+                    <button class="toggle" data-action="toggle-viz-player-mini" data-viz-player-mini-toggle aria-pressed="false" aria-label="Визуализатор в мини-плеере"><span></span></button>
+                  </div>
+                  <div class="switch-row">
+                    <div class="switch-row__copy">
+                      <span class="switch-row__title">На обложке</span>
+                      <span class="switch-row__note">Волна поверх обложки в полноэкранном плеере.</span>
+                    </div>
+                    <button class="toggle" data-action="toggle-viz-player-cover" data-viz-player-cover-toggle aria-pressed="false" aria-label="Визуализатор на обложке"><span></span></button>
+                  </div>
+                </div>
+
+                <!-- Edge type: which sides, and how thick. -->
+                <div class="viz-only-edges" data-viz-only="edges" hidden>
+                  <div class="field__label">Стороны</div>
+                  <div class="viz-sides" data-viz-sides role="group" aria-label="Стороны окна">
+                    <button class="viz-side viz-side--top" data-viz-side="top" aria-pressed="false" aria-label="Сверху"><span></span></button>
+                    <button class="viz-side viz-side--left" data-viz-side="left" aria-pressed="false" aria-label="Слева"><span></span></button>
+                    <div class="viz-sides__mid" aria-hidden="true"><span data-viz-sides-count>2</span></div>
+                    <button class="viz-side viz-side--right" data-viz-side="right" aria-pressed="false" aria-label="Справа"><span></span></button>
+                    <button class="viz-side viz-side--bottom" data-viz-side="bottom" aria-pressed="false" aria-label="Снизу"><span></span></button>
+                  </div>
+                </div>
+
+                <label class="slider-row viz-only-edges" data-viz-only="edges" hidden>
+                  <span class="slider-row__label">Ширина</span>
+                  <input type="range" min="2" max="30" step="1" data-viz-edge-width />
+                  <span class="mono" data-viz-edge-width-value>10%</span>
+                </label>
+
+                <!-- Center type: size, and one layer or two. -->
+                <div class="viz-only-center" data-viz-only="center" hidden>
+                  <div class="field__label">Слои</div>
+                  <div class="viz-segment" role="radiogroup" aria-label="Слои визуализатора">
+                    <button class="viz-segment__btn" data-viz-layout="single" role="radio" aria-checked="false">Один</button>
+                    <button class="viz-segment__btn" data-viz-layout="multi" role="radio" aria-checked="false">Многослойный</button>
+                  </div>
+                </div>
+
+                <label class="slider-row viz-only-center" data-viz-only="center" hidden>
+                  <span class="slider-row__label">Размер</span>
+                  <input type="range" min="15" max="100" step="1" data-viz-center-size />
+                  <span class="mono" data-viz-center-size-value>42%</span>
+                </label>
+
+                <!-- Look, shared by the mini and edge types. -->
+                <div class="viz-only-look" data-viz-only="look" hidden>
+                  <div class="field__label">Вид</div>
+                  <div class="viz-segment" role="radiogroup" aria-label="Вид визуализатора">
+                    <button class="viz-segment__btn" data-viz-look="bars" role="radio" aria-checked="false">Полосы</button>
+                    <button class="viz-segment__btn" data-viz-look="wave" role="radio" aria-checked="false">Волна</button>
+                    <button class="viz-segment__btn" data-viz-look="layered" role="radio" aria-checked="false">Многослойный</button>
+                  </div>
+                  <div class="viz-segment" role="radiogroup" aria-label="Заполнение волны">
+                    <button class="viz-segment__btn" data-viz-fill="1" role="radio" aria-checked="false">С заполнением</button>
+                    <button class="viz-segment__btn" data-viz-fill="0" role="radio" aria-checked="false">Только линия</button>
+                  </div>
+                </div>
+
+                <label class="slider-row">
+                  <span class="slider-row__label">Реакция</span>
+                  <input type="range" min="0" max="200" step="5" data-viz-intensity />
+                  <span class="mono" data-viz-intensity-value>100%</span>
+                </label>
+
+                <label class="slider-row">
+                  <span class="slider-row__label">Прозрачность</span>
+                  <input type="range" min="0" max="100" step="1" data-viz-opacity />
+                  <span class="mono" data-viz-opacity-value>100%</span>
+                </label>
               </div>
             </section>
 
@@ -514,6 +727,22 @@
                   <button class="btn" data-action="open-device-url">Открыть страницу</button>
                   <button class="btn btn--quiet" data-action="cancel-yandex-login">Отмена</button>
                 </div>
+              </div>
+
+              <!-- SPEC_05 §3: import a playlist by link + drop Yandex-imported likes. -->
+              <div class="switch-row" data-import-sources>
+                <div class="switch-row__text">
+                  <span class="switch-row__title">Импорт плейлистов</span>
+                  <span class="switch-row__hint">Плейлист или альбом Яндекс Музыки, SoundCloud, YouTube — по ссылке.</span>
+                </div>
+                <button class="btn" data-action="open-import-link"><span data-icon="download"></span><span>Импорт по ссылке</span></button>
+              </div>
+              <div class="switch-row" data-clear-imported>
+                <div class="switch-row__text">
+                  <span class="switch-row__title">Импортированные из ЯМ</span>
+                  <span class="switch-row__hint">Уберёт только треки, пришедшие из аккаунта Яндекс Музыки. Ваши лайки останутся.</span>
+                </div>
+                <button class="btn btn--quiet" data-action="clear-imported-likes"><span data-icon="trash"></span><span>Убрать импортированные из ЯМ</span></button>
               </div>
 
               <div class="switch-row">
@@ -577,6 +806,7 @@
           <div class="player__artist" data-mini-artists>—</div>
         </div>
         <button class="iconbtn player__like" data-action="like-track" aria-label="В лайки"><span data-icon="heart"></span></button>
+        <button class="iconbtn player__dislike" data-action="dislike-track" aria-label="Не то" aria-pressed="false" title="Не то"><span data-icon="thumbDown"></span></button>
       </div>
 
       <div class="player__center">
@@ -614,6 +844,11 @@
           </div>
         </div>
       </div>
+      <!-- Mini-type visualizer: a strip pinned to the player's bottom edge.
+           Last child on purpose: it is the bottom-most thing in the bar and
+           must not take part in the three-column grid. It is decoration, so a
+           hidden canvas never shifts the layout. -->
+      <canvas class="miniviz" data-miniviz aria-hidden="true" hidden></canvas>
     </footer>
   </div>
 
