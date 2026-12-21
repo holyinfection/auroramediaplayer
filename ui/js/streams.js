@@ -21,11 +21,12 @@ const WAVE_MODE_ALIASES = { discover: 'unknown', deep: 'deeper' };
 
 /** The cards the service names, with a local fallback that keeps the tab usable. */
 const WAVE_FALLBACK = [
-  { id: 'main', title: 'Стандарт', emoji: '✨', note: 'Смесь знакомого и нового — то, что подходит вам сейчас', tone: 'mix' },
-  { id: 'unknown', title: 'Незнакомое', emoji: '🔍', note: 'Похожие исполнители, которых у вас ещё не было', tone: 'new' },
-  { id: 'deeper', title: 'Глубже', emoji: '📚', note: 'Ваши исполнители, но не те треки, что вы слушаете', tone: 'deep' },
-  { id: 'familiar', title: 'Знакомое', emoji: '❤️', note: 'Только то, что вы уже любите', tone: 'known' },
+  { id: 'main', title: 'Стандарт', icon: 'wave', note: 'Смесь знакомого и нового — то, что подходит вам сейчас', tone: 'mix' },
+  { id: 'unknown', title: 'Незнакомое', icon: 'search', note: 'Похожие исполнители, которых у вас ещё не было', tone: 'new' },
+  { id: 'deeper', title: 'Глубже', icon: 'disc', note: 'Ваши исполнители, но не те треки, что вы слушаете', tone: 'deep' },
+  { id: 'familiar', title: 'Знакомое', icon: 'heart', note: 'Только то, что вы уже любите', tone: 'known' },
 ];
+
 
 /**
  * The station the listener is on and the tastes shaping it. Transport reads
@@ -102,9 +103,7 @@ export async function loadWaves() {
       card.className = 'wave-card';
       card.dataset.station = id;
       if (wave.tone) card.dataset.tone = wave.tone;
-      const mark = wave.emoji
-        ? `<span class="wave-card__emoji" aria-hidden="true">${escapeHtml(wave.emoji)}</span>`
-        : icon('wave');
+      const mark = icon({ main: 'wave', unknown: 'search', deeper: 'disc', familiar: 'heart' }[id] || 'wave');
       card.innerHTML = `
         <span class="wave-card__glow" aria-hidden="true"></span>
         <span class="wave-card__mark">${mark}</span>

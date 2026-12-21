@@ -617,3 +617,9 @@
 .recap-row__title { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .recap-row__artist { color: var(--ink-2); font-size: var(--t-12, 12px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .recap-row__meta { color: var(--ink-3); font-size: 11px; white-space: nowrap; margin-left: auto; flex: none; }
+
+.wave-card__mark svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
