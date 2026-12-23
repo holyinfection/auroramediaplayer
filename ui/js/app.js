@@ -5,7 +5,7 @@
 import { AudioEngine, EQ_PRESETS } from './audio.js';
 import { $, $$ } from './dom.js';
 import { EqualizerUI } from './equalizer.js';
-import { hydrateIcons } from './icons.js';
+import { hydrateIcons, setIcon } from './icons.js';
 import { LyricsView } from './lyrics.js';
 import { api, initApi, loadLocal, settings, state, subscribe } from './state.js';
 import { closeAllModals, toast } from './ui.js';
@@ -162,12 +162,7 @@ function paintWindowState(maximized) {
   if (!button) return;
   button.dataset.maximized = String(maximized);
   button.setAttribute('aria-label', maximized ? 'Восстановить' : 'Развернуть');
-  const svg = button.querySelector('svg');
-  if (svg) {
-    svg.innerHTML = maximized
-      ? '<rect x="2.2" y="4" width="5.6" height="5.6" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4.2 4V3.1A1.1 1.1 0 0 1 5.3 2h3.6A1.1 1.1 0 0 1 10 3.1v3.6A1.1 1.1 0 0 1 8.9 7.8H8" fill="none" stroke="currentColor" stroke-width="1.2"/>'
-      : '<rect x="2.8" y="2.8" width="6.4" height="6.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/>';
-  }
+  setIcon(button.querySelector('[data-icon]'), maximized ? 'restore' : 'maximize');
 }
 
 /** Bind the shell handlers, then hand each feature its own wiring. */

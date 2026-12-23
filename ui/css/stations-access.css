@@ -1,0 +1,2 @@
+.sc-share input:disabled { cursor: not-allowed; opacity: .5; }
+.sc-share small { color: var(--ink-2); font-size: var(--t-12); font-weight: 400; }

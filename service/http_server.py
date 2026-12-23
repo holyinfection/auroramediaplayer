@@ -136,6 +136,14 @@ async def _route_client(
         await out.drain()
         return
 
+    if method == "POST" and target == "/api/artwork":
+        if headers.get("sec-fetch-site", "same-origin") != "same-origin":
+            await out.json(403, {"error": "Загрузка доступна из Aurora"})
+        else:
+            await out.json(*await dispatch["upload"](reader, length))
+        await out.drain()
+        return
+
     body = b""
     if length:
         try:
@@ -159,7 +167,7 @@ async def _route_client(
         await out.drain()
         return
 
-    if path.startswith("/media/cover/"):
+    if path.startswith(("/media/cover/", "/media/artwork/")):
         await dispatch["media"](path, headers, out)
         await out.drain()
         return
@@ -216,6 +224,7 @@ async def serve(
     *,
     stream,
     media,
+    upload,
     ui,
     host: str,
     port: int,
@@ -227,6 +236,7 @@ async def serve(
         "writer": Writer,
         "log": log,
         "media": media,
+        "upload": upload,
         "stream": stream,
         "ui": ui,
         "stream_routes": stream_routes,

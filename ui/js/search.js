@@ -217,7 +217,7 @@ function artistShelf(title, artists) {
     button.append(label);
     grid.append(button);
     if (artist.cover) button.prepend(portrait(artist));
-    else findArtist(artist.name).then((hit) => {
+    else if (state.yandex.signed_in) findArtist(artist.name).then((hit) => {
       if (hit?.cover && button.isConnected) button.prepend(portrait(hit));
     });
   }
@@ -243,7 +243,7 @@ async function paintSuggestions() {
     const shelf = artistShelf('Ваш выбор', picked);
     host.append(shelf);
     // Mix neighbours by rank so the first selected artist cannot fill the row.
-    const groups = await Promise.all(picked.slice(0, 6).map((a) => relatedArtists([a.name], 6, a.id)));
+    const groups = !state.yandex.signed_in ? [] : await Promise.all(picked.slice(0, 6).map((a) => relatedArtists([a.name], 6, a.id)));
     if (!shelf.isConnected) return;
     const related = [];
     for (let rank = 0; rank < 6 && related.length < 6; rank++) {

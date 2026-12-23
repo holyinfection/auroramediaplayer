@@ -6,7 +6,7 @@ import { hydrateIcons } from './icons.js';
 import { renderActiveRows } from './now.js';
 import { buildRow } from './rows.js';
 import { api, currentQueueSource, setQueueSource, state, trackKey } from './state.js';
-import { toast } from './ui.js';
+import { notice, toast } from './ui.js';
 const greetings = ['Что слушаем сегодня?', 'Какой вайб на сегодня?', 'С чего начнём?',
   'Подберём музыку под настроение?', 'Что включим?', 'Откроем что-то новое?',
   'Вернёмся к любимым трекам?', 'Как звучит твой день?'];
@@ -24,6 +24,47 @@ let ready;
 const current = () => stations[source];
 const list = kind => $(kind === 'wave' ? '[data-ywave-list]' : '[data-wave-results]');
 const other = () => source === 'wave' ? 'tide' : 'wave';
+
+let dismissLogin;
+function canStart(kind) {
+  if (kind !== 'wave' || state.yandex.signed_in) return true;
+  dismissLogin?.();
+  dismissLogin = notice({
+    title: 'Для Волны нужен вход в Яндекс Музыку',
+    action: 'Подключить',
+    onAction() {
+      dismissLogin();
+      actions.navigate('settings');
+      $('[data-settings-go="sources"]').click();
+      if (!state.deviceCode || !$('[data-import-panel]').hidden) $('[data-yandex-login]').click();
+    },
+  });
+  return false;
+}
+
+// The forced share is a request constraint, never a change to the listener’s slider.
+function tideOptions(filters) {
+  return state.yandex.signed_in ? { filters } :
+    { guest: true, filters: { ...filters, soundcloud_share: 100 } };
+}
+
+function resetStations() {
+  // A pending start or refill from the old account must not repopulate the UI.
+  revision++;
+  source = committed = '';
+  for (const [kind, station] of Object.entries(stations)) {
+    Object.assign(station, { tracks: [], loading: false, exclude: [], seed: {},
+      sessionId: '', batchId: '', exhausted: false });
+    list(kind).replaceChildren();
+  }
+  options(false);
+  $('.station-tabs').hidden = true;
+  $('.station-tabs').removeAttribute('aria-busy');
+  $('[data-action=wave-refresh]').disabled = false;
+  $('.station-feed').hidden = true;
+  $('.station-intro').hidden = false;
+  loadWaves();
+}
 
 export function loadWaves() {
   if (!source) {
@@ -73,11 +114,17 @@ function options(open) {
       <span><span>Мало · 20%</span><span>Больше · 50%</span><span>Только СК · 100%</span></span></label>`);
     const range = panel.querySelector('input');
     const levels = [20, 50, 100];
-    range.value = Math.max(0, levels.indexOf(Number(draft.soundcloud_share)));
+    range.disabled = !state.yandex.signed_in;
+    range.value = range.disabled ? 2 : Math.max(0, levels.indexOf(Number(draft.soundcloud_share)));
+    if (range.disabled) {
+      const hint = document.createElement('small');
+      hint.textContent = 'Чтобы изменить долю SoundCloud, подключите Яндекс Музыку.';
+      range.parentNode.append(hint);
+    }
     range.oninput = () => {
-      draft.soundcloud_share = levels[range.value];
+      if (!range.disabled) draft.soundcloud_share = levels[range.value];
       range.style.setProperty('--share', range.value * 50 + '%');
-      range.setAttribute('aria-valuetext', draft.soundcloud_share + '%');
+      range.setAttribute('aria-valuetext', levels[range.value] + '%');
     };
     range.oninput();
   } else {
@@ -147,6 +194,7 @@ function fresh(data, excluded) {
   return (data.tracks || []).filter(track => {
     const key = trackKey(track);
     if (!track?.id || known.has(key)) return false;
+    if (!state.yandex.signed_in && track.source !== 'soundcloud') return false;
     known.add(key);
     return true;
   });
@@ -154,6 +202,7 @@ function fresh(data, excluded) {
 
 // Commit only a successful batch. A failed refresh keeps the old queue.
 async function start(kind, { fullscreen = false, seed = {}, filters, mode } = {}) {
+  if (!canStart(kind)) return;
   const previous = committed;
   const firstLaunch = !source;
   const generation = state.playGeneration;
@@ -183,7 +232,7 @@ async function start(kind, { fullscreen = false, seed = {}, filters, mode } = {}
   const tastes = state.waveSeeds || {};
   const request = kind === 'wave'
     ? { ...prefs, queue: station.tracks.map(t => String(t.id)).slice(-50) }
-    : { mode: chosen, count: 10, filters: prefs, ...(!Object.keys(seed).length && {
+    : { mode: chosen, count: 10, ...tideOptions(prefs), ...(!Object.keys(seed).length && {
         seed_artists: tastes.artists || [], seed_genres: tastes.genres || [],
       }) };
   try {
@@ -229,12 +278,13 @@ async function start(kind, { fullscreen = false, seed = {}, filters, mode } = {}
 async function more(kind, count) {
   const station = stations[kind];
   if (station.loading || station.exhausted || kind !== source) return [];
+  if (kind === 'wave' && !state.yandex.signed_in) return [];
   const seq = revision;
   station.loading = true;
   const ids = station.tracks.map(t => String(t.id));
   const params = kind === 'wave'
     ? { session_id: station.sessionId, queue: ids.slice(-50), seen: ids, want: count }
-    : { mode: station.mode, played: station.tracks.map(trackKey), count, filters: station.filters, ...station.seed };
+    : { mode: station.mode, played: station.tracks.map(trackKey), count, ...tideOptions(station.filters), ...station.seed };
   try {
     const data = await api.post(kind === 'wave' ? '/api/ywave/next' : '/api/wave/more',
       { ...params, exclude: station.exclude });
@@ -258,6 +308,13 @@ export const extendWave = (count = 3) => more('tide', count);
 export const ywaveExtend = () => more('wave', 3);
 
 export function bindStreams() {
+  document.addEventListener('aurora:yandex-logout', resetStations);
+  document.addEventListener('aurora:account-change', () => {
+    if (!state.yandex.signed_in) return;
+    dismissLogin?.();
+    dismissLogin = null;
+    if (source && !$('#station-options').hidden) options(true);
+  });
   $('[data-action="wave-from-track"]').onclick = () => waveFromTrack(state.current);
   $('[data-options]').onclick = () => options($('#station-options').hidden);
   document.addEventListener('click', event => {
@@ -279,6 +336,7 @@ export function bindStreams() {
 
 export function waveFromTrack(track, kind = 'tide') {
   if (!track) return toast('Ничего не играет');
+  if (!canStart(kind)) return;
   actions.navigate('wave');
   return start(kind, {seed: {seed_track: track}});
 }
@@ -287,11 +345,11 @@ export function waveFromArtist(artist) {
   const id = artist?.id ?? artist?.artist_id ?? artist;
   if (!id) return;
   actions.navigate('wave');
-  return start('tide', {seed: {seed_artist: String(id).split(':').pop()}});
+  return start('tide', {seed: {seed_artist: { id: String(id).split(':').pop(), name: artist?.name || '' }}});
 }
 
 export async function ywaveSend(event, track, playedSeconds = 0) {
-  if (!ywaveState.sessionId || !track) return;
+  if (!state.yandex.signed_in || !ywaveState.sessionId || !track) return;
   try {
     await api.post('/api/ywave/feedback', {
       session_id: ywaveState.sessionId,

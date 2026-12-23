@@ -41,6 +41,7 @@ function trace(message) {
     /* logging must never break start-up */
   }
 }
+try { fs.writeFileSync(BOOT_LOG, ''); } catch { /* optional diagnostics */ }
 trace(`--- boot packaged=${app.isPackaged} root=${APP_ROOT} resources=${process.resourcesPath}`);
 
 // Windows should treat Aurora as a normal per-user app: everything it writes
@@ -53,6 +54,7 @@ app.setAppUserModelId('local.aurora.player');
 if (!process.env.AURORA_KEEP_SANDBOX) {
   app.commandLine.appendSwitch('no-sandbox');
 }
+app.commandLine.appendSwitch('disk-cache-size', '67108864');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // The GPU sandbox also fails here (error_code=18) and takes the window down.
 app.commandLine.appendSwitch('disable-gpu-sandbox');
@@ -145,6 +147,7 @@ function startBackend(port) {
       ...process.env,
       PYTHONIOENCODING: 'utf-8',
       PYTHONUTF8: '1',
+      PYTHONDONTWRITEBYTECODE: '1',
       AURORA_ROOT: APP_ROOT,
       // Third-party packages live beside the app, not beside the interpreter,
       // so their location has to be handed over explicitly.
@@ -249,19 +252,6 @@ ipcMain.handle('app:info', () => ({
   api: `http://127.0.0.1:${apiPort}`,
   platform: process.platform,
 }));
-
-ipcMain.handle('app:pickWallpaper', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Фон приложения',
-    properties: ['openFile'],
-    filters: [
-      { name: 'Изображения и GIF', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp'] },
-      { name: 'Видео', extensions: ['mp4', 'webm'] },
-    ],
-  });
-  if (result.canceled || !result.filePaths.length) return null;
-  return result.filePaths[0];
-});
 
 ipcMain.handle('app:pickFolder', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {

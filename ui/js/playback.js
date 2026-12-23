@@ -2,12 +2,12 @@
 
 import { $, $$ } from './dom.js';
 import { actions } from './actions.js';
-import { icon } from './icons.js';
+import { setIcon } from './icons.js';
 import { engine, lyrics, visualizer } from './instances.js';
 import { bindMediaSession, clearMediaSession, updateMediaSession } from './mediasession.js';
 import { renderNow, renderTransport, stopCoverMotion, updateTimeline } from './now.js';
 import { clearDiscordPresence, syncDiscordPresence } from './presence.js';
-import { api, currentQueueSource, notify, sameTrack, saveLocal, settings, state, trackKey } from './state.js';
+import { api, currentQueueSource, notify, sameTrack, saveLocal, setQueueSource, settings, state, trackKey } from './state.js';
 import { armCrossfade, crossfadeSeconds, prefetchStation, setCrossfadeArmed, step } from './transport.js';
 import { toast } from './ui.js';
 import { addDislike, artistIdOf, isDisliked, removeDislike } from './dislikes.js';
@@ -282,6 +282,7 @@ async function runCrossfade() {
   const isLast = index + 1 >= queue.length;
   if (isLast && state.repeat === 'off') return;       // nothing to fade into
 
+  const queueSource = currentQueueSource;
   const nextTrack = queue[(index + 1) % queue.length];
   const overlap = crossfadeSeconds();
   // Duration from the track metadata while the stream is still partial; the
@@ -299,7 +300,7 @@ async function runCrossfade() {
     return;                                            // plain "ended" will handle it
   }
   // The user may have moved on while the stream was resolving.
-  if (!sameTrack(state.current, queue[index])) return;
+  if (currentQueueSource !== queueSource || !sameTrack(state.current, queue[index])) return;
 
   // How much of the outgoing track was heard has to be sampled before
   // state.current is swapped: after the fade engine.currentTime is the incoming deck's.
@@ -337,6 +338,7 @@ async function runCrossfade() {
     // Falling back keeps the old track audible; the next ended event moves on.
     return;
   }
+  if (generation !== state.playGeneration) return;
   state.playing = true;
   state.buffering = false;
   renderTransport();
@@ -471,20 +473,16 @@ function cycleRepeat() {
 }
 
 function applyRepeat() {
-  const button = $('[data-action="cycle-repeat"]');
-  if (!button) return;
   const mode = state.repeat || 'off';
-  button.classList.toggle('is-off', mode === 'off');
-  button.classList.toggle('is-on', mode === 'all');
-  button.classList.toggle('is-one', mode === 'one');
-  button.setAttribute('aria-pressed', String(mode !== 'off'));
-  button.setAttribute('aria-label', REPEAT_LABEL[mode]);
-  button.title = REPEAT_LABEL[mode];
-  const glyph = $('[data-repeat-icon]');
-  if (glyph) {
-    glyph.innerHTML = icon(mode === 'one' ? 'repeatOne' : 'repeat');
-    glyph.dataset.iconRendered = '';
-  }
+  $$('[data-action="cycle-repeat"]').forEach((button) => {
+    button.classList.toggle('is-off', mode === 'off');
+    button.classList.toggle('is-on', mode === 'all');
+    button.classList.toggle('is-one', mode === 'one');
+    button.setAttribute('aria-pressed', String(mode !== 'off'));
+    button.setAttribute('aria-label', REPEAT_LABEL[mode]);
+    button.title = REPEAT_LABEL[mode];
+    setIcon(button.querySelector('[data-repeat-icon]'), mode === 'one' ? 'repeatOne' : 'repeat');
+  });
 }
 
 /** Shuffle is a plain on/off: the order of the queue is not rewritten, only
@@ -575,8 +573,36 @@ function syncSystemMedia() {
   });
 }
 
-// Wires this feature's DOM handlers (called once from app.js bindUi).
+function leaveAccountStation() {
+  if (!['wave', 'ywave'].includes(currentQueueSource)) return;
+  setQueueSource('library');
+  // An SC track can finish without the account. Drop every other provider
+  // from its queue, including tracks that shuffle or repeat might revisit.
+  if (state.current?.source === 'soundcloud') {
+    state.queue = state.queue.filter(track => track.source === 'soundcloud');
+    state.queueIndex = state.queue.findIndex(track => sameTrack(state.current, track));
+  } else {
+    updateListening(engine.currentTime);
+    flushListening();
+    state.playGeneration++;
+    clearInterval(state.streamWatcher);
+    engine.stop();
+    engine.idleDeck.el.pause();
+    Object.assign(state, { current: null, queue: [], queueIndex: -1, token: null,
+      playing: false, buffering: false, isResolving: false, partialStream: false, lyrics: null });
+    lyrics.render(null);
+    setLyricsShown(false);
+    updateTimeline(0, 0);
+    syncSystemMedia();
+    renderTransport();
+  }
+  saveLocal();
+  notify();
+  renderNow();
+}
+
 export function bindPlayback() {
+  document.addEventListener('aurora:yandex-logout', leaveAccountStation);
   // transport — the bar and the full player both carry these buttons, so
   // every instance gets its own listener.
   $$('[data-action="toggle"]').forEach((node) => node.addEventListener('click', toggle));

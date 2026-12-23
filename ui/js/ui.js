@@ -1,5 +1,6 @@
 // toasts + modals: the small feedback layer
 
+import { icon } from './icons.js';
 import { $ } from './dom.js';
 
 let toastHost = null;
@@ -86,7 +87,7 @@ export function notice({ title, text, action, onAction, dismiss = true } = {}) {
     x.className = 'toast__close';
     x.type = 'button';
     x.setAttribute('aria-label', 'Скрыть');
-    x.textContent = '×';
+    x.innerHTML = icon('x');
     x.addEventListener('click', close);
     node.appendChild(x);
   }

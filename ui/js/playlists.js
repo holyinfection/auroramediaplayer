@@ -1,6 +1,7 @@
 // Playlists: list painting, editing and playlist picking.
 
 import { $, $$, escapeHtml } from './dom.js';
+import { paintArtwork, editPlaylist, confirmRemoval } from './artwork.js';
 import { actions } from './actions.js';
 import { hydrateIcons, icon } from './icons.js';
 import { buildRow } from './rows.js';
@@ -32,29 +33,27 @@ async function persistPlaylists() {
   }
 }
 
+function playlistCard(playlist, style) {
+  const row = document.createElement('div');
+  row.className = style;
+  row.innerHTML = `
+    <button class="${style}__open" data-action="open-playlist">
+      <span class="pl-art"></span><span class="${style}__name"></span>
+    </button>
+    <button class="iconbtn iconbtn--sm iconbtn--danger" data-action="delete-playlist" title="Удалить плейлист">${icon('trash')}</button>`;
+  paintArtwork($('.pl-art', row), playlist);
+  const label = $(`.${style}__name`, row);
+  label.textContent = label.title = playlist.name;
+  $('button', row).onclick = () => openPlaylist(playlist.id);
+  const remove = $('[data-action="delete-playlist"]', row);
+  remove.setAttribute('aria-label', `Удалить «${playlist.name}»`);
+  remove.onclick = () => removePlaylist(playlist.id);
+  return row;
+}
+
 function paintPlaylists() {
   const list = $('[data-playlist-list]');
-  if (list) {
-    list.innerHTML = '';
-    state.playlists.forEach((playlist) => {
-      const row = document.createElement('div');
-      row.className = 'playlist-row';
-      row.innerHTML = `
-        <button class="playlist-row__open" data-action="open-playlist">
-          <span class="playlist-row__name">${escapeHtml(playlist.name)}</span>
-        </button>
-        <span class="playlist-row__actions">
-          <button class="iconbtn iconbtn--sm" data-action="rename-playlist" aria-label="Переименовать" title="Переименовать">${icon('edit')}</button>
-          <button class="iconbtn iconbtn--sm iconbtn--danger" data-action="delete-playlist" aria-label="Удалить" title="Удалить">${icon('trash')}</button>
-        </span>
-      `;
-      row.querySelector('[data-action="open-playlist"]').addEventListener('click', () => openPlaylist(playlist.id));
-      row.querySelector('[data-action="rename-playlist"]').addEventListener('click', () => renamePlaylist(playlist.id));
-      row.querySelector('[data-action="delete-playlist"]').addEventListener('click', () => removePlaylist(playlist.id));
-      list.appendChild(row);
-    });
-  }
-
+  list?.replaceChildren(...state.playlists.map(item => playlistCard(item, 'playlist-row')));
   const host = $('[data-playlists-results]');
   if (host) {
     host.innerHTML = '';
@@ -74,29 +73,7 @@ function paintPlaylists() {
       host.querySelector('[data-action="new-playlist"]')
         ?.addEventListener('click', () => newPlaylistFromPrompt());
     } else {
-      state.playlists.forEach((playlist) => {
-        const card = document.createElement('div');
-        card.className = 'pl-card';
-        const count = (playlist.tracks || []).length;
-        const hasTracks = count > 0;
-        card.innerHTML = `
-          <button class="pl-card__open" data-action="open-playlist">
-            <span class="pl-card__name">${escapeHtml(playlist.name)}</span>
-            <span class="pl-card__meta">${tracksLabel(count)}</span>
-          </button>
-          <div class="pl-card__actions">
-            <button class="iconbtn iconbtn--sm" data-action="play-playlist" aria-label="Играть" title="Играть"
-              ${hasTracks ? '' : 'disabled'}>${icon('play')}</button>
-            <button class="iconbtn iconbtn--sm" data-action="rename-playlist" aria-label="Переименовать" title="Переименовать">${icon('edit')}</button>
-            <button class="iconbtn iconbtn--sm iconbtn--danger" data-action="delete-playlist" aria-label="Удалить" title="Удалить">${icon('trash')}</button>
-          </div>
-        `;
-        card.querySelector('[data-action="open-playlist"]').addEventListener('click', () => openPlaylist(playlist.id));
-        card.querySelector('[data-action="play-playlist"]').addEventListener('click', () => playPlaylist(playlist.id));
-        card.querySelector('[data-action="rename-playlist"]').addEventListener('click', () => renamePlaylist(playlist.id));
-        card.querySelector('[data-action="delete-playlist"]').addEventListener('click', () => removePlaylist(playlist.id));
-        host.appendChild(card);
-      });
+      host.replaceChildren(...state.playlists.map(item => playlistCard(item, 'pl-card')));
     }
   }
 }
@@ -111,22 +88,29 @@ async function playPlaylist(id) {
   await actions.playTrack(state.queue[0], state.queue, 0);
 }
 
-async function renamePlaylist(id) {
-  const playlist = state.playlists.find((p) => p.id === id);
+function renamePlaylist(id) {
+  const playlist = state.playlists.find(p => p.id === id);
   if (!playlist) return;
-  const name = await promptText({ title: 'Название плейлиста', value: playlist.name });
-  if (!name || name === playlist.name) return;
-  playlist.name = name;
-  await persistPlaylists();
-  paintPlaylists();
-  // The open playlist's own heading has to follow the new name at once; the
-  // queue source can change while its screen is still on display, so never
-  // rely on it to decide whether the heading is the one in front of the user.
-  if (state.openPlaylistId === id) {
-    const heading = $('[data-playlist-title]');
-    if (heading) heading.textContent = name;
-  }
-  toast('Плейлист переименован');
+  editPlaylist(playlist, async (name, artwork) => {
+    const previous = { name: playlist.name, artwork: playlist.artwork };
+    Object.assign(playlist, { name, artwork });
+    if (!await persistPlaylists()) {
+      Object.assign(playlist, previous);
+      return false;
+    }
+    paintPlaylists();
+    if (state.openPlaylistId === id) paintPlaylistHeader(playlist);
+    return true;
+  });
+}
+
+function paintPlaylistHeader(playlist) {
+  $('[data-collection-kind]').textContent = 'Плейлист';
+  $('[data-playlist-controls]').hidden = false;
+  $('[data-action="play-open-playlist"]').disabled = !playlist.tracks.length;
+  $('[data-playlist-title]').textContent = playlist.name;
+  $('[data-playlist-count]').textContent = tracksLabel(playlist.tracks.length);
+  paintArtwork($('[data-playlist-art]'), playlist);
 }
 
 /** Open one playlist on its own screen. It used to reuse the likes view and
@@ -134,16 +118,15 @@ async function renamePlaylist(id) {
     "Любимое" and lit the wrong nav item. */
 function openPlaylist(id, { push = true } = {}) {
   const playlist = state.playlists.find((p) => p.id === id);
-  if (!playlist) return;
+  if (!playlist) {
+    actions.navigate('playlists', { openPlaylistId: null }, { replace: true });
+    return;
+  }
   state.openPlaylistId = id;
   saveLocal();
   actions.navigate('playlist', { openPlaylistId: id }, { push });
 
-  const heading = $('[data-playlist-title]');
-  if (heading) heading.textContent = playlist.name;
-  const count = $('[data-playlist-count]');
-  if (count) count.textContent = tracksLabel(playlist.tracks.length);
-
+  paintPlaylistHeader(playlist);
   const host = $('[data-playlist-tracks]');
   if (host) {
     host.innerHTML = '';
@@ -160,20 +143,36 @@ function openPlaylist(id, { push = true } = {}) {
     }
   }
 
-  actions.goto('playlist');
+
 }
 
 async function createPlaylist(name) {
   const playlist = { id: crypto.randomUUID(), name, tracks: [] };
   state.playlists.unshift(playlist);
-  await persistPlaylists();
+  if (!await persistPlaylists()) {
+    state.playlists = state.playlists.filter(p => p !== playlist);
+    return null;
+  }
   paintPlaylists();
   return playlist;
 }
 
 async function removePlaylist(id) {
-  state.playlists = state.playlists.filter((p) => p.id !== id);
-  await persistPlaylists();
+  const item = state.playlists.find(p => p.id === id);
+  if (!item || !await confirmRemoval(item.name)) return;
+  const previous = state.playlists;
+  state.playlists = previous.filter(p => p.id !== id);
+  if (!await persistPlaylists()) {
+    state.playlists = previous;
+    return;
+  }
+  if (state.openPlaylistId === id) {
+    state.openPlaylistId = null;
+    $('[data-playlist-art]').replaceChildren();
+    $('[data-playlist-tracks]').replaceChildren();
+    saveLocal();
+    if (state.view === 'playlist') actions.navigate('playlists', {}, { replace: true });
+  }
   paintPlaylists();
   toast('Плейлист удалён');
 }
@@ -185,17 +184,26 @@ async function addToPlaylist(id, track) {
     toast('Этот трек уже в плейлисте');
     return;
   }
-  playlist.tracks.push({ ...track });
-  await persistPlaylists();
+  const added = { ...track };
+  playlist.tracks.push(added);
+  if (!await persistPlaylists()) {
+    playlist.tracks = playlist.tracks.filter(t => t !== added);
+    return;
+  }
   paintPlaylists();
+  if (state.view === 'playlist' && state.openPlaylistId === id) openPlaylist(id, { push: false });
   toast(`Добавлено в «${playlist.name}»`, 'ok');
 }
 
 async function removeFromPlaylist(id, track) {
   const playlist = state.playlists.find((p) => p.id === id);
   if (!playlist) return;
-  playlist.tracks = playlist.tracks.filter((t) => !sameTrack(t, track));
-  await persistPlaylists();
+  const previous = playlist.tracks;
+  playlist.tracks = previous.filter(t => !sameTrack(t, track));
+  if (!await persistPlaylists()) {
+    playlist.tracks = previous;
+    return;
+  }
   paintPlaylists();
   openPlaylist(id);
 }
@@ -226,14 +234,14 @@ function openPlaylistPicker(track) {
 /** The "new playlist" flow, shared by the static header buttons and by the
  *  button in the empty state (which is created later, inside paintPlaylists). */
 async function newPlaylistFromPrompt() {
+  const track = $('[data-modal=picker]').hidden ? null : pendingTrackForPlaylist;
+  pendingTrackForPlaylist = null;
   closeModal('picker');
   const name = await promptText({ title: 'Новый плейлист', placeholder: 'Например, «Дорога»' });
   if (!name) return;
   const playlist = await createPlaylist(name);
-  if (pendingTrackForPlaylist) {
-    await addToPlaylist(playlist.id, pendingTrackForPlaylist);
-    pendingTrackForPlaylist = null;
-  }
+  if (!playlist) return;
+  if (track) await addToPlaylist(playlist.id, track);
   actions.goto('playlists');
 }
 
@@ -243,8 +251,7 @@ export function bindPlaylists() {
   $('[data-action="play-open-playlist"]')?.addEventListener('click', () => {
     if (state.openPlaylistId) playPlaylist(state.openPlaylistId);
   });
-  // SPEC_03 V-12: renaming from inside the open playlist. The button lives in
-  // the static page header; card and sidebar buttons keep their own wiring.
+  $('[data-delete-open]').onclick = () => removePlaylist(state.openPlaylistId);
   $('.view[data-view="playlist"] [data-action="rename-playlist"]')?.addEventListener('click', () => {
     if (state.openPlaylistId) renamePlaylist(state.openPlaylistId);
   });

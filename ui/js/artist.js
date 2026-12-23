@@ -1,7 +1,9 @@
 // Artist page: tracks/albums rails, album grid, full-list mode.
 
 import { $, $$, escapeHtml } from './dom.js';
+import { bindArtistFavorites, getFavoriteArtist, paintFavoriteButton } from './artist-favorites.js';
 import { actions } from './actions.js';
+import { paintArtwork } from './artwork.js';
 import { toFileUrl } from './fileurl.js';
 import { hydrateIcons } from './icons.js';
 import { api, sameTrack, setQueueSource, state, trackKey } from './state.js';
@@ -12,6 +14,8 @@ import { tracksLabel } from './ui.js';
 async function openArtist(id, { push = true, mode = null } = {}) {
   if (!id) return;
   state.artistId = id;
+  state.artist = null;
+  paintFavoriteButton();
   state.artistMode = mode;
   // Opening the artist always starts from the rails; a full-list mode, if any,
   // is applied afterwards by openArtistAll.
@@ -26,7 +30,10 @@ async function openArtist(id, { push = true, mode = null } = {}) {
   if (recentHost) recentHost.innerHTML = '';
   if (albumsHost) albumsHost.innerHTML = '';
   if (titleNode) titleNode.textContent = '—';
-  if (coverNode) coverNode.removeAttribute('src');
+  if (coverNode) {
+    coverNode.style.visibility = '';
+    coverNode.removeAttribute('src');
+  }
   const waveBtn = $('[data-action="wave-from-artist"]');
   if (waveBtn) {
     waveBtn.dataset.artistId = '';
@@ -35,7 +42,9 @@ async function openArtist(id, { push = true, mode = null } = {}) {
 
   try {
     const data = await api.get(`/api/artist/${encodeURIComponent(id)}`);
-    state.artist = data;
+    if (state.artistId !== id) return;
+    state.artist = { ...data, id };
+    paintFavoriteButton();
     if (titleNode) titleNode.textContent = data.name || '';
     if (coverNode && data.cover) coverNode.src = toFileUrl(data.cover);
     const heroWave = $('[data-action="wave-from-artist"]');
@@ -66,6 +75,15 @@ async function openArtist(id, { push = true, mode = null } = {}) {
     // A full list needs the data above, so it is applied only once it is here.
     if (mode) openArtistAll(mode, { push: false });
   } catch (error) {
+    if (state.artistId !== id) return;
+    // Keep saved artists accessible offline and after disconnecting Yandex.
+    const saved = getFavoriteArtist(id);
+    if (saved) {
+      state.artist = saved;
+      titleNode.textContent = saved.name;
+      if (saved.cover) coverNode.src = toFileUrl(saved.cover);
+      paintFavoriteButton();
+    }
     if (tracksHost) tracksHost.innerHTML = `<div class="hint">${escapeHtml(error.message)}</div>`;
   }
 }
@@ -297,6 +315,10 @@ function paintAlbumGrid(host, albums, emptyText) {
 
 /** Open one album as a track list in the playlist screen shell. */
 async function openAlbum(album) {
+  state.openPlaylistId = null;
+  $('[data-collection-kind]').textContent = 'Альбом';
+  $('[data-playlist-controls]').hidden = true;
+  paintArtwork($('[data-playlist-art]'), { tracks: [album] });
   const heading = $('[data-playlist-title]');
   const count = $('[data-playlist-count]');
   const host = $('[data-playlist-tracks]');
@@ -306,6 +328,7 @@ async function openAlbum(album) {
   actions.goto('playlist');
   try {
     const data = await api.get(`/api/album/${encodeURIComponent(album.id)}/tracks`);
+    if (state.openPlaylistId) return;
     const tracks = data.tracks || [];
     if (heading) heading.textContent = album.title || 'Альбом';
     if (count) count.textContent = tracksLabel(tracks.length);
@@ -457,6 +480,7 @@ function closeArtistAll() {
 
 // Wires this feature's DOM handlers (called once from app.js bindUi).
 export function bindArtist() {
+  bindArtistFavorites();
   $('[data-action="back-from-artist"]')?.addEventListener('click', () => {
     // Inside the full list the back button returns to the rails first, through
     // history, so the browser's back and this button agree.
@@ -472,7 +496,7 @@ export function bindArtist() {
   $('[data-action="wave-from-artist"]')?.addEventListener('click', (event) => {
     event.preventDefault();
     const id = event.currentTarget.dataset.artistId || state.artistId;
-    if (id) actions.waveFromArtist(id);
+    if (id) actions.waveFromArtist({ id, name: $('[data-artist-title]').textContent });
   });
   $$('.rail').forEach((rail) => bindRail(rail));
 }

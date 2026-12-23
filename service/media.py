@@ -19,6 +19,7 @@ import concurrent.futures
 import hashlib
 import logging
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -38,6 +39,8 @@ except ImportError:  # pragma: no cover
     bypass = None  # type: ignore
 
 LOG = logging.getLogger("aurora.media")
+# On Windows Electron's Cache and Aurora's cache can share one directory.
+_AUDIO_CACHE = re.compile(r"[a-f0-9]{40}(?:\.dl)?\.m4a")
 
 
 def _find_ffmpeg() -> str:
@@ -403,7 +406,7 @@ class MediaCache:
                     live.add(e.part_path.name)   # download still growing
         try:
             for path in cache_dir().iterdir():
-                if path.name in live or not path.is_file():
+                if not _AUDIO_CACHE.fullmatch(path.name) or path.name in live or not path.is_file():
                     continue
                 try:
                     if now - path.stat().st_mtime > file_max_age:
@@ -434,7 +437,7 @@ class MediaCache:
         try:
             for path in cache_dir().iterdir():
                 try:
-                    if path.is_file() and path.stat().st_mtime < cutoff:
+                    if _AUDIO_CACHE.fullmatch(path.name) and path.is_file() and path.stat().st_mtime < cutoff:
                         path.unlink()
                         LOG.info("removed stale cache file %s", path.name)
                 except OSError:

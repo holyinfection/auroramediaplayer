@@ -1,7 +1,7 @@
 // Updates: update veil, install hand-off and update status wiring.
 
 import { $ } from './dom.js';
-import { icon } from './icons.js';
+import { setIcon } from './icons.js';
 import { state } from './state.js';
 import { notice, toast } from './ui.js';
 
@@ -104,13 +104,7 @@ function paintVeil(status, { percent, version } = {}) {
   // The mark changes with the phase: an arrow while work is happening, a tick
   // once there is nothing left to do.
   const mark = parts.veil.querySelector('.updateveil__mark');
-  if (mark) {
-    const wanted = state === 'done' ? 'check' : 'download';
-    if (mark.dataset.mark !== wanted) {
-      mark.dataset.mark = wanted;
-      mark.innerHTML = icon(wanted);
-    }
-  }
+  setIcon(mark, state === 'done' ? 'check' : 'download');
 
   // While the installer runs there is no real percentage; showing one would be
   // an invention, so the bar switches to an indeterminate slide.

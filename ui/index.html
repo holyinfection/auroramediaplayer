@@ -16,6 +16,10 @@
 <link rel="stylesheet" href="css/history.css" />
 <link rel="stylesheet" href="css/stations.css" />
 <link rel="stylesheet" href="css/track-cards.css" />
+<link rel="stylesheet" href="css/favorites.css" />
+<link rel="stylesheet" href="css/stations-access.css" />
+<link rel="stylesheet" href="css/playlists.css" />
+<link rel="stylesheet" href="css/iconset.css" />
 </head>
 <body data-skin="standard" data-theme="dark" data-view="search">
   <div class="wallpaper" aria-hidden="true"><div class="wallpaper__tint"></div></div>
@@ -33,22 +37,22 @@
       </div>
       <div class="titlebar__nav">
         <button class="winbtn" data-action="history-back" aria-label="Назад" disabled>
-          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7.2 2.6 3.8 6l3.4 3.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span data-icon="chevronLeft"></span>
         </button>
         <button class="winbtn" data-action="history-forward" aria-label="Вперёд" disabled>
-          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.8 2.6 8.2 6l-3.4 3.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span data-icon="chevronRight"></span>
         </button>
       </div>
       <div class="titlebar__drag"></div>
       <div class="titlebar__tools">
         <button class="winbtn" data-window="minimize" aria-label="Свернуть">
-          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          <span data-icon="minimize"></span>
         </button>
         <button class="winbtn" data-window="maximize" aria-label="Развернуть">
-          <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.8" y="2.8" width="6.4" height="6.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+          <span data-icon="maximize"></span>
         </button>
         <button class="winbtn winbtn--close" data-window="close" aria-label="Закрыть">
-          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.3 3.3 8.7 8.7M8.7 3.3 3.3 8.7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          <span data-icon="x"></span>
         </button>
       </div>
     </header>
@@ -102,9 +106,8 @@
           <div class="station-intro">
             <h1 data-greeting></h1>
             <div class="station-launch">
-              <button data-start="tide"><span data-icon="wave"></span><span>Поток <small>beta</small></span></button>
-              <button data-start="wave"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">
-                <path d="M4 18C17 -6 31 42 44 18M4 26C17 2 31 50 44 26M4 34C17 10 31 58 44 34"/></svg>Волна</button>
+              <button data-start="tide"><span data-icon="tide"></span><span>Поток <small>beta</small></span></button>
+              <button data-start="wave"><span data-icon="wave"></span>Волна</button>
             </div>
           </div>
           <div class="station-feed" hidden>
@@ -159,7 +162,7 @@
                            cover's own rounded box, so it has to be inside it. -->
                       <canvas class="coverviz" data-coverviz aria-hidden="true" hidden></canvas>
                       <div class="artifact__fallback" data-now-cover-fallback>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg>
+                        <span data-icon="disc"></span>
                       </div>
                     </div>
                   </div>
@@ -217,7 +220,7 @@
                     <div class="now__actions">
                       <button class="btn btn--quiet" data-action="like-track"><span data-icon="heart"></span><span>В лайки</span></button>
                       <button class="btn btn--quiet" data-action="add-to-playlist"><span data-icon="plus"></span><span>В плейлист</span></button>
-                      <button class="btn btn--quiet" data-action="wave-from-track" title="Поток по этому треку"><span data-icon="wave"></span><span>Поток по треку</span></button>
+                      <button class="btn btn--quiet" data-action="wave-from-track" title="Поток по этому треку"><span data-icon="tide"></span><span>Поток по треку</span></button>
                       <button class="btn btn--quiet now__dislike" data-action="dislike-track" aria-label="Не то" aria-pressed="false" title="Не то"><span data-icon="thumbDown"></span><span>Не то</span></button>
                     </div>
                   </div>
@@ -281,7 +284,12 @@
             </div>
             <div class="artist-hero__copy">
               <h3 class="artist-hero__title" data-artist-title>—</h3>
-              <button class="btn btn--quiet artist-hero__wave" data-action="wave-from-artist" data-artist-id="" hidden><span data-icon="wave"></span><span>Поток по артисту</span></button>
+              <div class="artist-hero__buttons">
+                <button class="btn btn--quiet artist-hero__wave" data-action="wave-from-artist" data-artist-id="" hidden><span data-icon="tide"></span><span>Поток по артисту</span></button>
+                <button class="btn artist-favorite" data-favorite-artist hidden>
+                  <span data-icon="heart"></span><span data-favorite-label>В любимые</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -343,7 +351,11 @@
         <section class="view" data-view="likes" hidden>
           <header class="page-head">
             <h2 class="page-title">Любимое</h2>
-            <div class="page-head__side">
+            <div class="segs" role="group" aria-label="Разделы любимого">
+              <button class="seg is-active" data-favorites-tab="tracks" aria-pressed="true">Треки</button>
+              <button class="seg" data-favorites-tab="artists" aria-pressed="false">Артисты</button>
+            </div>
+            <div class="page-head__side" data-likes-tools>
               <span class="mono" data-likes-count></span>
               <button class="btn" data-import-toggle aria-expanded="false">Импорт из Яндекса</button>
               <button class="btn btn--quiet" data-action="refresh-likes"><span data-icon="refresh"></span><span>Обновить</span></button>
@@ -371,6 +383,7 @@
               <div role="status" data-import-message></div>
             </section>
           </div>
+          <div data-favorite-artists aria-label="Любимые артисты" hidden></div>
           <div class="results results--list" data-likes-results>
             <div class="hint">Загружаю…</div>
           </div>
@@ -392,18 +405,21 @@
               <button class="backbtn" data-action="back-from-playlist" aria-label="Назад">
                 <span data-icon="chevronLeft"></span>
               </button>
-              <h2 class="page-title" data-playlist-title>Плейлист</h2>
-            </div>
-            <div class="page-head__side">
-              <span class="mono dim" data-playlist-count>0 треков</span>
-              <button class="iconbtn" data-action="rename-playlist" aria-label="Переименовать плейлист" title="Переименовать плейлист">
-                <span data-icon="edit"></span>
-              </button>
-              <button class="iconbtn" data-action="play-open-playlist" aria-label="Играть плейлист" title="Играть плейлист">
-                <span data-icon="play"></span>
-              </button>
+              <span class="dim" data-collection-kind>Плейлист</span>
             </div>
           </header>
+          <div class="artist-hero pl-hero">
+            <div class="pl-art" data-playlist-art></div>
+            <div class="artist-hero__copy">
+              <h2 class="artist-hero__title" data-playlist-title></h2>
+              <span class="dim" data-playlist-count></span>
+              <div class="pl-controls" data-playlist-controls>
+                <button class="btn btn--primary" data-action="play-open-playlist"><span data-icon="play"></span>Слушать</button>
+                <button class="btn" data-action="rename-playlist"><span data-icon="edit"></span>Изменить</button>
+                <button class="iconbtn iconbtn--danger" data-delete-open aria-label="Удалить плейлист" title="Удалить плейлист"><span data-icon="trash"></span></button>
+              </div>
+            </div>
+          </div>
           <div class="results results--list" data-playlist-tracks></div>
         </section>
 
@@ -740,7 +756,7 @@
       <button class="player__open" data-action="open-now" aria-label="Открыть плеер"></button>
       <div class="player__track">
         <div class="player__cover"><img data-mini-cover alt="" /><span class="player__cover-empty" data-mini-cover-empty>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+          <span data-icon="disc"></span>
         </span></div>
         <div class="player__meta">
           <div class="player__line">

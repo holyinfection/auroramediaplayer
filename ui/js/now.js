@@ -2,7 +2,7 @@
 
 import { actions } from './actions.js';
 import { $, $$, fmtTime } from './dom.js';
-import { icon, sourceMark } from './icons.js';
+import { setIcon, sourceMark } from './icons.js';
 import { engine, lyrics, visualizer } from './instances.js';
 import { toFileUrl } from './fileurl.js';
 import { currentQueueSource, isLiked, state, trackKey } from './state.js';
@@ -140,8 +140,8 @@ function renderNow() {
     }
   }
 
-  const likeBtn = $('[data-action="like-track"]');
-  if (likeBtn) likeBtn.classList.toggle('is-liked', isLiked(track));
+  const likeBtn = $('.now__actions [data-action="like-track"]');
+  paintTrackLike(likeBtn, track);
   // The full player's «Не то»: painted here and in renderMini/renderActiveRows.
   const dislikeBtn = $('.now__actions [data-action="dislike-track"]');
   if (dislikeBtn) {
@@ -232,8 +232,7 @@ function renderMini() {
     }
   }
 
-  const like = $('.player__like');
-  if (like) like.classList.toggle('is-liked', isLiked(track));
+  paintTrackLike($('.player__like'), track);
   const dislike = $('.player__dislike');
   if (dislike) {
     const on = Boolean(track) && isDisliked(track);
@@ -241,6 +240,14 @@ function renderMini() {
     dislike.setAttribute('aria-pressed', String(on));
     dislike.setAttribute('aria-label', on ? 'Снять дизлайк' : 'Не то');
   }
+}
+
+function paintTrackLike(button, track) {
+  if (!button) return;
+  const liked = isLiked(track);
+  button.classList.toggle('is-liked', liked);
+  button.setAttribute('aria-pressed', String(liked));
+  button.title = liked ? 'Убрать из любимого' : 'В любимое';
 }
 
 function renderActiveRows() {
@@ -260,10 +267,7 @@ function renderTransport() {
   document.body.classList.toggle('is-playing', state.playing && !state.buffering);
   const name = state.buffering ? 'spinner' : state.playing ? 'pause' : 'play';
   $$('[data-play-icon]').forEach((iconNode) => {
-    if (iconNode.dataset.icon !== name) {
-      iconNode.dataset.icon = name;
-      iconNode.innerHTML = icon(name);
-    }
+    setIcon(iconNode, name);
   });
   $$('[data-action="toggle"]').forEach((playBtn) => {
     playBtn.classList.toggle('is-loading', state.buffering);

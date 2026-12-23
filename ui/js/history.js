@@ -230,7 +230,7 @@ const emptyHistory = '<div class="hint" role="status">Здесь появятс�
 export async function openHistory() {
   const modal = makeHistoryModal('Недавно играло', `
     <button class="btn btn--quiet" type="button" data-action="clear-history" disabled>${icon('trash')}Очистить историю</button>
-    <button class="btn btn--primary" type="button" data-action="open-recap">${icon('wave')}Итоги</button>`);
+    <button class="btn btn--primary" type="button" data-action="open-recap">${icon('stats')}Итоги</button>`);
   const host = modal.querySelector('.history-modal__body');
   const clear = modal.querySelector('[data-action="clear-history"]');
   const items = await loadHistory(50);

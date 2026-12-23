@@ -105,8 +105,8 @@ function openMenu(trigger, track, remove) {
     dislike.setAttribute('aria-pressed', String(isDisliked(track)));
   }
   refresh();
-  item('wave', 'Поток по треку', () => actions.waveFromTrack(track));
-  if (track.source === 'yandex') item('disc', 'Волна по треку', () => actions.waveFromTrack(track, 'wave'));
+  item('tide', 'Поток по треку', () => actions.waveFromTrack(track));
+  if (track.source === 'yandex') item('wave', 'Волна по треку', () => actions.waveFromTrack(track, 'wave'));
   item('link', 'Скопировать ссылку', () => copyLink(track));
   item('plus', 'Добавить в плейлист', () => actions.openPlaylistPicker(track));
   if (remove) item('trash', 'Убрать из плейлиста', remove);

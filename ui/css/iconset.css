@@ -1,0 +1,13 @@
+/* Compact / standard / transport glyphs. The button owns the hit target. */
+:where(.ui-icon) { width: 18px; height: 18px; flex: none; }
+.winbtn .ui-icon, .toast__close .ui-icon,
+.btn > .ui-icon, .btn > [data-icon],
+.iconbtn--sm > .ui-icon, .iconbtn--sm > [data-icon] {
+  width: 16px;
+  height: 16px;
+}
+.iconbtn:not(.iconbtn--sm) > [data-icon] {
+  width: 18px;
+  height: 18px;
+}
+.transport .iconbtn > [data-icon] { width: 20px; height: 20px; }

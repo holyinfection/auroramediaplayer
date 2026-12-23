@@ -128,6 +128,7 @@ export function bindAuth() {
   $('[data-action="yandex-logout"]')?.addEventListener('click', async () => {
     await api.post('/api/yandex/logout');
     state.yandex = { signed_in: false };
+    document.dispatchEvent(new Event('aurora:yandex-logout'));
     hideImportPanel();
     syncImportPanel();
     paintYandex();

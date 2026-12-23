@@ -1,1 +1,1 @@
-namespace AuroraInstaller { internal static class ProgramInfo { public const string Version = "2.3.0"; } }
+namespace AuroraInstaller { internal static class ProgramInfo { public const string Version = "2.4.0"; } }

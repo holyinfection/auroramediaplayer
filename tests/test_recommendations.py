@@ -74,6 +74,31 @@ class Recommendations(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(sum(t["source"] == "soundcloud" for t in second),
                                  (19 * share + 50) // 100)
 
+    async def test_guest_station_ignores_mixed_share_and_external_likes(self):
+        likes = [dict(id="1", source=source, artist="Alpha", title="Liked")
+                 for source in ("youtube", "yandex")]
+        with patch.object(app, "require_yandex", side_effect=app.YandexError("offline")), \
+                patch.object(app.store, "read_likes", return_value=likes):
+            request = dict(filters={"soundcloud_share": 20}, seed_artists=self.taste)
+            first = await self.tracks(app.wave_start, **request)
+            self.assertTrue(first)
+            refill = await self.tracks(app.wave_more, played=list(map(app.wave.track_key, first)),
+                                      filters={"soundcloud_share": 50})
+            self.assertTrue(refill)
+            self.assertEqual({track["source"] for track in first + refill}, {"soundcloud"})
+            status, _ = await app.ywave_start(None, None, b"{}")
+            self.assertNotEqual(status, 200)
+
+    async def test_guest_start_after_skipping_onboarding(self):
+        with patch.object(app.store, "read_taste_seeds", return_value={}), \
+                patch.object(app, "require_yandex") as session:
+            app.wave_state["filters"] = dict(app.wave_state["filters"], soundcloud_share=50)
+            tracks = await self.tracks(app.wave_start, guest=True, filters={"soundcloud_share": 100})
+            self.assertEqual(app.wave_state["filters"]["soundcloud_share"], 50)
+            self.assertTrue(tracks)
+            self.assertEqual({track["source"] for track in tracks}, {"soundcloud"})
+            session.assert_not_called()
+
     async def test_collaborators_without_graph(self):
         with patch.object(app, "require_yandex", side_effect=app.YandexError("offline")):
             tracks = await self.tracks(app.wave_start, mode="unknown", seed_artists=self.taste,

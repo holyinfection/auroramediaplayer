@@ -2,8 +2,9 @@
 
 import { $, $$, debounce } from './dom.js';
 import { actions } from './actions.js';
+import { mediaTypes, uploadMedia } from './artwork.js';
 import { setWallpaperUrl } from './fileurl.js';
-import { icon } from './icons.js';
+import { setIcon } from './icons.js';
 import { engine, eq, visualizer } from './instances.js';
 import { setDiscordEnabled } from './presence.js';
 import { api, pendingSettings, setPendingSettings, setSettings, settings, state } from './state.js';
@@ -220,6 +221,9 @@ let wallpaperRequest = 0;
 function applyWallpaper(path) {
   const layer = $('.wallpaper');
   if (!layer) return;
+  const token = ++wallpaperRequest;
+  const current = layer.querySelector('.wallpaper__media');
+  if (current && path && settings.theme === 'image' && current.dataset.path === path) return;
   layer.querySelectorAll('img, video').forEach((node) => node.remove());
   setWallpaperUrl('');
   // The media only belongs to the wallpaper theme. On dark, light or
@@ -229,8 +233,6 @@ function applyWallpaper(path) {
   if (!path || theme !== 'image') return;
 
   const isVideo = /\.(mp4|webm)$/i.test(path);
-  const token = ++wallpaperRequest;
-
   const attach = (src) => {
     if (token !== wallpaperRequest) return;   // a newer wallpaper won
     setWallpaperUrl(src);
@@ -239,6 +241,7 @@ function applyWallpaper(path) {
     layerNow.querySelectorAll('img, video').forEach((node) => node.remove());
     if (isVideo) {
       const video = document.createElement('video');
+      video.dataset.path = path;
       video.className = 'wallpaper__media';
       video.src = src;
       video.autoplay = true;
@@ -248,6 +251,7 @@ function applyWallpaper(path) {
       layerNow.prepend(video);
     } else {
       const img = document.createElement('img');
+      img.dataset.path = path;
       img.className = 'wallpaper__media';
       img.src = src;
       img.alt = '';
@@ -255,6 +259,7 @@ function applyWallpaper(path) {
     }
   };
 
+  if (path.startsWith('/media/artwork/')) return attach(api.base + path);
   if (/^(https?|data):/i.test(path)) {
     attach(path);
     return;
@@ -282,7 +287,7 @@ function paintSettingsControls() {
   if (gradientField) gradientField.hidden = theme !== 'gradient';
 
   const name = $('[data-wallpaper-name]');
-  if (name) name.textContent = settings.wallpaper ? settings.wallpaper.split(/[\\/]/).pop() : 'Загрузить фон';
+  if (name) name.textContent = settings.wallpaper?.startsWith('/media/artwork/') ? 'Заменить фон' : settings.wallpaper ? settings.wallpaper.split(/[\\/]/).pop() : 'Загрузить фон';
   const clear = $('[data-action="clear-wallpaper"]');
   if (clear) clear.hidden = !settings.wallpaper;
 
@@ -441,8 +446,7 @@ function paintVolume() {
   // Every instance, not just the first: the bar and the full player both show a
   // speaker and a slider, and they must always agree.
   $$('[data-volume-icon]').forEach((iconNode) => {
-    iconNode.dataset.icon = muted ? 'mute' : 'volume';
-    iconNode.innerHTML = icon(muted ? 'mute' : 'volume');
+    setIcon(iconNode, muted ? 'mute' : 'volume');
   });
 
   // The engine is the source of truth, so the sliders follow it rather than
@@ -461,12 +465,23 @@ function paintVolume() {
   $$('.now__volume').forEach((box) => box.classList.toggle('is-muted', muted));
 }
 
-async function pickWallpaper() {
-  const path = await window.auroraHost?.pickWallpaper();
-  if (!path) return;
-  const theme = /\.(gif)$/i.test(path) ? 'gif' : /\.(mp4|webm)$/i.test(path) ? 'image' : 'image';
-  applySettings({ wallpaper: path, theme });
-  queueSettingsSave({ wallpaper: path, theme });
+function pickWallpaper() {
+  const picker = document.createElement('input');
+  picker.type = 'file';
+  picker.accept = mediaTypes;
+  picker.onchange = async () => {
+    if (!picker.files.length) return;
+    try {
+      const wallpaper = await uploadMedia(picker.files[0]);
+      const patch = { wallpaper, theme: 'image' };
+      applySettings(patch);
+      queueSettingsSave(patch);
+      await flushSettings();
+    } catch (err) {
+      toast(`Фон не сохранён. ${err.message}`, 'error');
+    }
+  };
+  picker.click();
 }
 
 // Wires this feature's DOM handlers (called once from app.js bindUi).

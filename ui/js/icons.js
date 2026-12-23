@@ -14,7 +14,7 @@ const paths = {
   prev: '<path d="M6 5v14"/><path d="M19 5.6v12.8L9.4 12 19 5.6Z" fill="currentColor" stroke="none"/>',
   next: '<path d="M18 5v14"/><path d="M5 5.6v12.8L14.6 12 5 5.6Z" fill="currentColor" stroke="none"/>',
   play: '<path d="M8 5.2v13.6L19 12 8 5.2Z" fill="currentColor" stroke="none"/>',
-  pause: '<path d="M8.5 5h3v14h-3zM14 5h3v14h-3z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M7.5 5h3v14h-3zM13.5 5h3v14h-3z" fill="currentColor" stroke="none"/>',
   spinner: '<path d="M12 3a9 9 0 1 0 9 9" fill="none"/>',
   volume: '<path d="M4 9.5h3L12 5v14L7 14.5H4z" fill="currentColor" stroke="none"/><path d="M16 9a4.2 4.2 0 0 1 0 6"/><path d="M18.6 6.6a7.6 7.6 0 0 1 0 10.8"/>',
   mute: '<path d="M4 9.5h3L12 5v14L7 14.5H4z" fill="currentColor" stroke="none"/><path d="m16 9.5 4.5 5M20.5 9.5l-4.5 5"/>',
@@ -34,11 +34,15 @@ const paths = {
 
   // Repeat: arrows that loop. The "one" variant gets a small 1 inside.
   repeat: '<path d="M4 9.2A3.2 3.2 0 0 1 7.2 6H18"/><path d="m15.4 3.4 2.6 2.6-2.6 2.6"/><path d="M20 14.8A3.2 3.2 0 0 1 16.8 18H6"/><path d="m8.6 20.6-2.6-2.6 2.6-2.6"/>',
-  repeatOne: '<path d="M4 9.2A3.2 3.2 0 0 1 7.2 6H18"/><path d="m15.4 3.4 2.6 2.6-2.6 2.6"/><path d="M20 14.8A3.2 3.2 0 0 1 16.8 18H6"/><path d="m8.6 20.6-2.6-2.6 2.6-2.6"/><path d="M11 10.6h1.4v4.4" stroke-width="1.3"/>',
+  repeatOne: '<path d="M4 9.2A3.2 3.2 0 0 1 7.2 6H18"/><path d="m15.4 3.4 2.6 2.6-2.6 2.6"/><path d="M20 14.8A3.2 3.2 0 0 1 16.8 18H6"/><path d="m8.6 20.6-2.6-2.6 2.6-2.6"/><path d="M10.8 10.6 12.5 9.5V15"/>',
   shuffle: '<path d="M17 4.6 20 7.5l-3 2.9"/><path d="M17 13.6l3 2.9-3 2.9"/><path d="M4 7.5h3.4c1.4 0 2.4.8 3.2 2l2.8 5c.8 1.2 1.8 2 3.2 2H20"/><path d="M4 16.5h3.4c1.4 0 2.4-.8 3.2-2"/><path d="M13.4 9.5c.8-1.2 1.8-2 3.2-2H20"/>',
 
-  // Wave: the continuous radio-style stream.
-  wave: '<path d="M3 12h1.6M6.4 8.6v6.8M9.4 5.6v12.8M12.4 8.2v7.6M15.4 6.4v11.2M18.4 9.4v5.2M21.4 11v2"/>',
+  minimize: '<path d="M5 12h14"/>',
+  maximize: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+  restore: '<rect x="4" y="8" width="12" height="12" rx="2"/><path d="M8 8V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2"/>',
+  stats: '<path d="M5 19v-6m7 6V5m7 14V9"/>',
+  wave: '<path d="M3 8q4.5-5 9 0t9 0M3 13q4.5-5 9 0t9 0M3 18q4.5-5 9 0t9 0"/>',
+  tide: '<path d="M3 12h1.6M6.4 8.6v6.8M9.4 5.6v12.8M12.4 8.2v7.6M15.4 6.4v11.2M18.4 9.4v5.2M21.4 11v2"/>',
   // A note, used where a cover is missing. Two paths so it reads as a note
   // rather than a blob at 44px.
   note: '<path d="M9 17.5V6.2l8-1.7v11"/><circle cx="6.8" cy="17.6" r="2.4"/><circle cx="14.8" cy="15.8" r="2.4"/>',
@@ -51,20 +55,22 @@ const paths = {
 };
 
 export function icon(name) {
-  const body = paths[name] || paths.disc;
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const body = Object.hasOwn(paths, name) ? paths[name] : paths.disc;
+  return `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+
+/** Keep a stateful glyph stable when a surrounding view is hydrated again. */
+export function setIcon(node, name) {
+  if (!node || !name) return;
+  if (node.dataset.icon !== name) node.dataset.icon = name;
+  if (node.dataset.iconRendered === name && node.firstElementChild) return;
+  node.innerHTML = icon(name);
+  node.dataset.iconRendered = name;
 }
 
 export function hydrateIcons(root = document) {
-  root.querySelectorAll('[data-icon]').forEach((node) => {
-    const name = node.dataset.icon;
-    if (!name) return;
-    if (node.dataset.iconRendered === name) return;
-    node.innerHTML = icon(name);
-    node.dataset.iconRendered = name;
-  });
-  root.querySelectorAll('[data-icon-set]').forEach((node) => {
-    node.innerHTML = icon(node.dataset.iconSet);
+  root.querySelectorAll('[data-icon], [data-icon-set]').forEach((node) => {
+    setIcon(node, node.dataset.iconSet || node.dataset.icon);
   });
 }
 
@@ -82,11 +88,7 @@ const SOURCE_ICON = {
 };
 
 /** Short names, used as tooltips and screen-reader labels for the marks. */
-export const SOURCE_NAME = {
-  yandex: 'Яндекс Музыка',
-  soundcloud: 'SoundCloud',
-  youtube: 'YouTube Music',
-};
+export const SOURCE_NAME = SOURCE_LABEL;
 
 /**
  * A real brand logo as an <img>. The files are already white, so they need no

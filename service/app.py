@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional
 # sys.path before importing them.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import artwork
 import lyrics as lyrics_mod  # noqa: E402
 import media as media_mod  # noqa: E402
 import sources  # noqa: E402
@@ -41,7 +42,6 @@ import wave  # noqa: E402
 import bypass as bypass_mod  # noqa: E402
 import http_server  # noqa: E402
 from store import (  # noqa: E402
-    cache_dir,
     cover_dir,
     HISTORY_LIMIT,
     history_load,
@@ -920,13 +920,8 @@ async def _wave_batch(session, likes, seeds, mode, filters, history, played, exc
     skip = blocked | heard | {wave.track_key(t) for t in seeds}
 
     async def regular():
-        if share == 100:
+        if session is None or share == 100:
             return [], {}
-        if session is None:
-            local = [t for t in likes if t.get("source") != "soundcloud"
-                     and wave.track_key(t) not in blocked and wave.track_matches_filters(t, filters)]
-            random.shuffle(local)
-            return wave.apply_dislike_weights(local, store.read_dislikes())[:count], {}
         graph_seeds = seeds
         if not wave.seed_weights(seeds):
             # A track from another provider may only have an uploader name.
@@ -1017,14 +1012,26 @@ async def _wave_generate(payload: Dict[str, Any], start: bool):
     history = [] if start else list(wave_state.get("history") or [])
     try:
         try:
-            session = require_yandex()
+            session = None if payload.get("guest") is True else require_yandex()
         except YandexError:
             session = None
+        preferences = filters
+        if session is None:
+            # Keep the last signed-in mix for a later login, even if the guest
+            # client explicitly submitted 100% as the effective share.
+            preferences = {**filters, "soundcloud_share": wave_state["filters"]["soundcloud_share"]}
+            filters = {**filters, "soundcloud_share": 100}
         likes = store.read_likes()
         seed_payload = {**payload, **seed}
         seeds = None if start else wave_state.get("seeds")
         if not seeds or seed != (wave_state.get("seed") or {}):
             seeds = await _wave_seed_tracks(session, seed_payload, likes)
+        if session is None and not wave.seed_names(seeds):
+            # A new listener may have skipped both sign-in and artist selection.
+            # Sample onboarding artists only until there is a personal signal.
+            names = random.sample(("madk1d", "Toxis", "DVRST", "Daft Punk",
+                                   "Tame Impala", "Kavinsky", "2hollis", "Kordhell"), 4)
+            seeds = [{"artist": name, "source": "taste", "id": f"guest:{name}"} for name in names]
         if not seeds:
             return _err("Выберите исполнителей или добавьте треки в любимое", 422)
         if wave.two_quick_skips(history):
@@ -1040,7 +1047,7 @@ async def _wave_generate(payload: Dict[str, Any], start: bool):
         if start:
             if not tracks:
                 return _err("Нет новых треков. Попробуйте изменить настройки подбора.", 422)
-            wave_state.update(mode=mode, sessionId=revision, history=[], filters=filters,
+            wave_state.update(mode=mode, sessionId=revision, history=[], filters=preferences,
                               seed=seed or None, seeds=seeds, exclude=exclude, updated=time.time())
         return _ok({
             "mode": mode,
@@ -1592,6 +1599,16 @@ async def import_link(_match, _query, body):
 async def serve_media(path: str, headers: Dict[str, str], writer) -> None:
     """Stream local cover files. Audio goes through /stream/<token>."""
     name = path.rsplit("/", 1)[-1]
+    if path.startswith(artwork.PREFIX):
+        if not artwork.NAME.fullmatch(name):
+            writer.write_status(404, {"Content-Length": "0"})
+            return
+        target = artwork.folder() / name
+        await _send_finished_file(None, target, headers, writer, {
+            "Content-Type": artwork.TYPES[target.suffix[1:]], "Accept-Ranges": "bytes",
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+        })
+        return
     target = cover_dir() / name
     if not target.exists() or not target.is_file():
         writer.write_status(404, {"Content-Type": "text/plain"})
@@ -1935,9 +1952,14 @@ async def _media_route(path: str, headers: Dict[str, str], out) -> None:
 
 async def amain(port: int) -> None:
     restore_yandex()
-    # Files left by earlier runs are never referenced again: drop those > 24 h.
     try:
-        media_mod.media.purge_stale_files(24 * 3600)
+        await artwork.migrate_wallpaper()
+    except (OSError, ValueError):
+        LOG.warning("Не удалось перенести старый фон")
+    await asyncio.to_thread(artwork.collect)
+    # Discard stale audio after the same idle interval as runtime cleanup.
+    try:
+        media_mod.media.purge_stale_files(3600)
     except Exception:  # noqa: BLE001
         pass
     server = await http_server.serve(
@@ -1945,6 +1967,7 @@ async def amain(port: int) -> None:
         STREAM_ROUTES,
         stream=_stream_route,
         media=_media_route,
+        upload=artwork.upload,
         ui=_ui_route,
         host=HOST,
         port=port,
@@ -1964,6 +1987,7 @@ async def amain(port: int) -> None:
         while not stop.is_set():
             await asyncio.sleep(300)
             media_mod.media.cleanup()
+            await asyncio.to_thread(artwork.collect)
 
     janitor_task = asyncio.create_task(janitor())
 
