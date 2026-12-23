@@ -35,9 +35,9 @@ function check(name, fn) {
   }
 }
 
-check('package.json version is 2.0.0', () => {
+check('package.json has a release version', () => {
   const pkg = JSON.parse(fs.readFileSync(rel('package.json'), 'utf8'));
-  if (pkg.version !== '2.0.0') throw new Error(`version is ${pkg.version}`);
+  if (!/^\d+\.\d+\.\d+$/.test(pkg.version)) throw new Error(`version is ${pkg.version}`);
   return pkg.version;
 });
 

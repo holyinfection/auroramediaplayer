@@ -140,6 +140,8 @@ namespace AuroraInstaller
                     // Never stop ourselves: the setup is not named Aurora, but a
                     // guard costs nothing and a self-kill here would be silent.
                     if (process.Id == Process.GetCurrentProcess().Id) continue;
+                    if (!String.Equals(process.MainModule.FileName, Path.Combine(InstallDir, "Aurora.exe"),
+                        StringComparison.OrdinalIgnoreCase)) continue;
                     process.CloseMainWindow();
                     if (!process.WaitForExit(5000)) process.Kill();
                     process.WaitForExit(3000);
@@ -522,7 +524,7 @@ namespace AuroraInstaller
         }
 
         // ------------------------------------------------------------- launch
-        public void Launch()
+        public bool Launch()
         {
             var exe = Path.Combine(InstallDir, "Aurora.exe");
             try
@@ -530,7 +532,7 @@ namespace AuroraInstaller
                 if (!File.Exists(exe))
                 {
                     Console.WriteLine("launch: missing " + exe);
-                    return;
+                    return false;
                 }
 
                 // Aurora must not inherit this process's environment: setup carries
@@ -562,10 +564,12 @@ namespace AuroraInstaller
 
                 var started = Process.Start(info);
                 Console.WriteLine("launch: started pid=" + (started != null ? started.Id.ToString() : "null"));
+                return started != null;
             }
             catch (Exception ex)
             {
                 Console.WriteLine("launch failed: " + ex.GetType().Name + ": " + ex.Message);
+                return false;
             }
         }
     }

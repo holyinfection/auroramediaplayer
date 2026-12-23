@@ -56,6 +56,7 @@ function initAutoUpdate({ onStatus }) {
     // Required lazily: a broken package must not stop the app from starting.
     const { autoUpdater } = require('electron-updater');
     updater = autoUpdater;
+    if (process.platform === 'win32') updater.installDirectory = path.dirname(app.getPath('exe'));
 
     // A token is only needed for a private repository; a public one needs none.
     applyUpdateToken();
@@ -100,7 +101,7 @@ function initAutoUpdate({ onStatus }) {
 }
 
 function check() {
-  if (!updater) return status;
+  if (!updater || ['checking', 'downloading', 'ready', 'installing'].includes(status.state)) return status;
   try {
     updater.checkForUpdates().catch((error) =>
       setStatus({ state: 'error', message: String(error?.message || error).slice(0, 200) }),
@@ -127,10 +128,13 @@ function check() {
 function quitAndInstall() {
   if (!updater || status.state !== 'ready') return false;
   try {
+    if (process.platform === 'win32' && !fs.existsSync(path.join(process.resourcesPath, 'elevate.exe'))) {
+      throw new Error('Отсутствует elevate.exe. Установите обновление вручную из релиза Aurora.');
+    }
     setStatus({ state: 'installing', percent: 100 });
     rememberInstall();
     updater.quitAndInstall(true, true);
-    return true;
+    return status.state === 'installing';
   } catch (error) {
     setStatus({ state: 'error', message: String(error?.message || error).slice(0, 200) });
     return false;
@@ -152,7 +156,7 @@ function rememberInstall() {
   try {
     const file = markerPath();
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ from: app.getVersion(), at: Date.now() }), 'utf8');
+    fs.writeFileSync(file, JSON.stringify({ from: app.getVersion(), target: status.version, at: Date.now() }), 'utf8');
   } catch {
     /* a missing marker only costs the confirmation message */
   }
@@ -178,7 +182,9 @@ function consumeInstallMarker() {
     const data = JSON.parse(raw);
     const from = String(data?.from || '');
     const now = app.getVersion();
-    // Only report it when the version actually moved.
+    if (data.target && now !== data.target) {
+      return { failed: true, from, target: data.target, current: now };
+    }
     if (from && from !== now) return { from, to: now };
     return null;
   } catch {

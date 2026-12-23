@@ -51,3 +51,4 @@ review-skills/
 
 # Local test scripts
 test-windows.cmd
+tests/

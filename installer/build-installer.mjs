@@ -4,6 +4,7 @@
 // uninstaller can also repair a missing app tree if it is ever needed. The two
 // exes are otherwise independent: setup writes, uninstall removes.
 
+import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
@@ -176,6 +177,7 @@ function writeLatestYml(setupExe) {
     `  - url: ${name}`,
     `    sha512: ${digest}`,
     `    size: ${bytes.length}`,
+    '    isAdminRightsRequired: true',
     `path: ${name}`,
     `sha512: ${digest}`,
     `releaseDate: '${new Date().toISOString()}'`,
@@ -193,8 +195,24 @@ async function main() {
   mkdirSync(OUT, { recursive: true });
   mkdirSync(BUILD, { recursive: true });
 
-  // Before packing: this file has to travel with the app.
+  // The Windows build account may lack write access to LocalAppData.
+  // Keep the NSIS download in the project unless a cache was explicitly set.
+  process.env.ELECTRON_BUILDER_CACHE ||= join(ROOT, 'cache', 'electron-builder');
+  mkdirSync(process.env.ELECTRON_BUILDER_CACHE, { recursive: true });
+
+  // --dir skips the NSIS target, including the official UAC helper needed
+  // by NsisUpdater. Use the same pinned binary and checksum as electron-builder.
+  const require = createRequire(createRequire(import.meta.url).resolve('electron-builder'));
+  const { NSIS_PATH, NsisTargetOptions } = require('app-builder-lib/out/targets/nsis/nsisUtil');
+  NsisTargetOptions.resolve({});
+  const resources = join(APP, 'resources');
+  const { readAsarJson } = require('app-builder-lib/out/asar/asar');
+  const packed = await readAsarJson(join(resources, 'app.asar'), 'package.json');
+  if (packed.version !== version()) {
+    throw new Error(`Stale win-unpacked (${packed.version}, expected ${version()}). Run npx electron-builder --win --dir again.`);
+  }
   writeAppUpdateYml();
+  copyFileSync(join(await NSIS_PATH(), 'elevate.exe'), join(resources, 'elevate.exe'));
 
   log('packing payload');
   // The payload carries Aurora's own files only.
@@ -216,10 +234,11 @@ async function main() {
   // DLLs it needs are embedded straight into the setup exe with /resource below.
   // The app never loads them, so shipping the whole 52 MB SDK — including three
   // 9.9 MB static .lib archives, a .nupkg and WebView2.h — was dead weight.
-  const KEEP = /^resources[\\/](app\.asar|app\.asar\.unpacked|app-update\.yml)|^locales[\\/]/i;
+  const KEEP = /^resources[\\/](app\.asar|app\.asar\.unpacked|app-update\.yml|elevate\.exe)|^locales[\\/]/i;
   const files = walk(APP).filter((file) => KEEP.test(file.rel)
     && !file.rel.startsWith('resources/app.asar.unpacked/vendor/wv2/'));
   log(`  ${files.length} files`);
+  if (!files.some(f => f.rel === 'resources/elevate.exe')) throw new Error('Missing update helper');
   await writeZip(files, PAYLOAD);
   log(`  payload ${(statSync(PAYLOAD).size / 1024 / 1024).toFixed(1)} MB`);
 

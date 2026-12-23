@@ -24,7 +24,7 @@ namespace AuroraInstaller
             _forceRun = forceRun;
         }
 
-        public int Run()
+        public int Run(bool updating = false)
         {
             var clock = Stopwatch.StartNew();
             try
@@ -59,35 +59,12 @@ namespace AuroraInstaller
                 Console.WriteLine("exe present: " + File.Exists(exe));
                 if (!File.Exists(exe)) { Console.WriteLine("FAILED: Aurora.exe missing"); return 3; }
 
-                var files = Directory.GetFiles(_dir, "*", SearchOption.AllDirectories);
-                long bytes = 0;
-                foreach (var file in files) bytes += new FileInfo(file).Length;
-                Console.WriteLine("files: {0}  size: {1:N1} MB", files.Length, bytes / 1024.0 / 1024.0);
-
-                Console.WriteLine("python: " + File.Exists(Path.Combine(_dir, "resources", "python", "python.exe")));
-                Console.WriteLine("ffmpeg: " + File.Exists(Path.Combine(_dir, "resources", "ffmpeg", "ffmpeg.exe")));
-
-                Console.WriteLine("elapsed: {0:N1}s", clock.Elapsed.TotalSeconds);
-
-                // The updater asks for a silent install and, with --force-run, for
-                // the app to come back by itself. Ignoring that flag left the user
-                // with a closed player after every update: the files were replaced
-                // but nothing reopened, which reads as a failed update.
-                if (_forceRun)
+                // Use the same clean Electron environment as a manual install.
+                if (_forceRun && !engine.Launch())
                 {
-                    try
-                    {
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe)
-                        {
-                            WorkingDirectory = _dir,
-                            UseShellExecute = true,
-                        });
-                        Console.WriteLine("relaunched");
-                    }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine("relaunch failed: " + ex.Message);
-                    }
+                    if (updating) System.Windows.Forms.MessageBox.Show(
+                        "Обновление установлено. Откройте Aurora вручную.", "Aurora");
+                    return 4;
                 }
 
                 Console.WriteLine("DONE");
@@ -96,6 +73,8 @@ namespace AuroraInstaller
             catch (Exception ex)
             {
                 Console.WriteLine("FAILED: " + ex.GetType().Name + ": " + ex.Message);
+                if (updating) System.Windows.Forms.MessageBox.Show(
+                    "Не удалось обновить Aurora. " + ex.Message, "Aurora");
                 return 1;
             }
         }

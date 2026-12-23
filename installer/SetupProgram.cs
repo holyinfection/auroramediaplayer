@@ -37,8 +37,9 @@ namespace AuroraInstaller
             if (args != null && silent)
             {
                 var dir = Array.Find(args, a => a.StartsWith("/D=", StringComparison.OrdinalIgnoreCase));
+                var updating = Array.Exists(args, a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase));
                 var forceRun = Array.Exists(args, a => string.Equals(a, "--force-run", StringComparison.OrdinalIgnoreCase));
-                Environment.ExitCode = new SilentWork(dir != null ? dir.Substring(3) : null, forceRun).Run();
+                Environment.ExitCode = new SilentWork(dir != null ? dir.Substring(3) : null, forceRun).Run(updating);
                 return;
             }
 

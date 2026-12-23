@@ -91,7 +91,7 @@ function paintVeil(status, { percent, version } = {}) {
   const copy = {
     available: ['Обновление', 'Готовим загрузку', 'Сейчас начнём скачивать новую версию.'],
     downloading: ['Обновление', 'Скачиваем новую версию', 'Плеер продолжит играть, пока идёт загрузка.'],
-    installing: ['Установка', 'Устанавливаем обновление', 'Плеер закроется и вернётся сам — ничего нажимать не нужно.'],
+    installing: ['Установка', 'Устанавливаем обновление', 'Подтвердите установку в окне Windows. Aurora откроется автоматически.'],
     ready: ['Установка', 'Обновление готово', 'Перезапускаем плеер, чтобы применить новую версию.'],
     done: ['Готово', 'Обновление установлено', 'Всё на месте. Можно слушать дальше.'],
   }[state];
@@ -134,9 +134,11 @@ async function installUpdate() {
   if (note) note.textContent = 'Плеер перезапустится сам.';
 
   let ok = false;
+  let reason = '';
   try {
     const reply = await window.auroraHost?.update?.('install');
     ok = Boolean(reply?.ok);
+    reason = reply?.status?.message;
   } catch {
     ok = false;
   }
@@ -144,7 +146,7 @@ async function installUpdate() {
     // The install call failed, so hand the window back instead of leaving it
     // covered by a veil that will never finish.
     if (label) label.textContent = 'Не удалось установить обновление';
-    if (note) note.textContent = 'Попробуйте перезапустить плеер вручную.';
+    if (note) note.textContent = reason || 'Повторите проверку обновлений.';
     if (installBtn) installBtn.disabled = false;
     paintVeil({ state: 'idle' });
     toast('Не удалось запустить установку', 'error');
@@ -159,16 +161,20 @@ function bindUpdates() {
   const installBtn = $('[data-action="install-update"]');
   if (!label) return;
 
+  let phase = 'idle';
+  let installing = false;
   const paint = (status) => {
     if (!status) return;
+    phase = status.state;
     const map = {
-      idle: ['Проверяем обновления', 'Новые версии устанавливаются сами.'],
+      idle: ['Проверяем обновления', 'Загрузка начнётся после подтверждения.'],
       checking: ['Проверяем обновления…', 'Это занимает пару секунд.'],
       current: ['Версия актуальна', 'Обновлений нет.'],
-      available: ['Найдено обновление', `Версия ${status.version || ''} скачивается.`.trim()],
+      available: ['Найдено обновление', `Доступна версия ${status.version || ''}. Нажмите «Обновить».`.trim()],
       downloading: ['Скачиваем обновление', `${status.percent || 0}%`],
-      ready: ['Обновление готово', `Версия ${status.version || ''} установится после перезапуска.`.trim()],
-      error: ['Не удалось проверить обновления', status.message || 'Проверьте интернет.'],
+      ready: ['Обновление готово', `Версия ${status.version || ''} скачана.`.trim()],
+      installing: ['Установка обновления', 'Подтвердите запрос Windows.'],
+      error: ['Ошибка обновления', status.message || 'Проверьте интернет.'],
       unavailable: ['Обновления недоступны', status.message || ''],
       disabled: ['Обновления недоступны в этой сборке', 'Обновляется только установленная версия.'],
     };
@@ -182,74 +188,78 @@ function bindUpdates() {
       const span = bar.firstElementChild;
       if (span) span.style.width = `${status.percent || 0}%`;
     }
-    if (installBtn) installBtn.hidden = status.state !== 'ready';
-    if (checkBtn) checkBtn.disabled = status.state === 'checking' || status.state === 'downloading';
-    paintVeil(status);
+    if (installBtn) {
+      installBtn.hidden = !['available', 'ready'].includes(phase);
+      installBtn.disabled = installing;
+      installBtn.textContent = phase === 'ready' ? 'Установить и перезапустить' : 'Обновить';
+    }
+    if (checkBtn) checkBtn.disabled = ['checking', 'downloading', 'ready', 'installing'].includes(phase);
+    if (phase !== 'ready' || installing) paintVeil(status);
   };
 
-  window.auroraHost?.update?.('get').then((reply) => paint(reply?.status)).catch(() => {});
+  let offered;
+  let noticeClose;
+  async function applyUpdate() {
+    if (installing || !['available', 'ready'].includes(phase)) return;
+    installing = true;
+    noticeClose?.();
+    noticeClose = null;
+    try {
+      if (phase === 'available') {
+        paint({ state: 'downloading', percent: 0 });
+        const reply = await window.auroraHost.update('download');
+        if (!reply?.ok || reply.status?.state !== 'ready') {
+          throw new Error(reply?.status?.message || 'Загрузка не завершена');
+        }
+      }
+      // The download promise resolves after electron-updater verifies the
+      // installer. Do not rely on the veil being visible or on a timer.
+      await installUpdate();
+    } catch (error) {
+      paint({ state: 'error', message: error.message });
+      toast('Не удалось загрузить обновление', 'error');
+    } finally {
+      installing = false;
+      offered = null;
+      if (installBtn) installBtn.disabled = false;
+    }
+  }
 
-  // The brief: never install without telling the listener first. A small
-  // notice in the corner names the version and offers one button; nothing is
-  // downloaded until that button is pressed, and playback is untouched.
-  let offered = null;      // version already announced, so it is not repeated
-  let noticeClose = null;
-  const offer = (status) => {
-    if (status?.state !== 'available' || !status.version) return;
-    if (offered === status.version) return;
+  function receive(status) {
+    if (!status) return;
+    paint(status);
+    if (phase !== 'available' || !status.version || offered === status.version) return;
+    // The settings button is already an offer. A second one can cover it.
+    if (installBtn?.getClientRects().length) {
+      noticeClose?.();
+      noticeClose = null;
+      return;
+    }
     offered = status.version;
     noticeClose?.();
     noticeClose = notice({
       title: 'Доступно обновление',
-      text: `Версия ${status.version}. Плеер обновится и вернётся сам.`,
+      text: `Версия ${status.version}. После установки Aurora откроется сама.`,
       action: 'Обновить',
-      onAction: async () => {
-        noticeClose?.();
-        noticeClose = null;
-        // Take the screen only now: the download is a real decision, so the
-        // veil that covers the player belongs to it. The state is
-        // "downloading" rather than "available" because the veil is shown for
-        // work in progress, and this is the moment the work starts.
-        paintVeil({ state: 'downloading', percent: 0 }, { percent: 0, version: status.version });
-        const reply = await window.auroraHost?.update?.('download');
-        if (!reply?.ok) {
-          paintVeil({ state: 'idle' });
-          toast('Не удалось начать загрузку обновления', 'error');
-          offered = null;   // allow the offer again after a failure
-        }
-      },
+      onAction: applyUpdate,
     });
-  };
-
-  window.auroraHost?.onUpdateStatus?.((status) => {
-    paint(status);
-    offer(status);
-    autoInstall(status);
-  });
-
-  // Once the listener has pressed "Обновить" and the download finishes, the
-  // handover happens on its own: they already said yes, and a second prompt
-  // would just be another dialog to dismiss. Before that button is pressed
-  // nothing installs, which is the part the brief cared about.
-  const veilState = () => $('[data-update-veil]')?.dataset.state;
-  let autoInstalling = false;
-  const autoInstall = (status) => {
-    if (autoInstalling || status?.state !== 'ready') return;
-    // `offered` was cleared when the download was requested, so a veil that is
-    // up here means the user asked for this update.
-    if (!document.body.classList.contains('is-updating')) return;
-    autoInstalling = true;
-    setTimeout(() => {
-      if (veilState() !== 'ready') return;
-      installUpdate();
-    }, 2400);
-  };
+  }
+  window.auroraHost?.onUpdateStatus?.(receive);
+  window.auroraHost?.update?.('get').then(reply => {
+    if (phase === 'idle') receive(reply?.status);
+  }).catch(() => {});
 
   // First launch after an install: say so, then get out of the way. This is
   // the answer to "did it actually update?" that a progress bar leaves open.
   window.auroraHost
     ?.update?.('installed')
     .then((reply) => {
+      if (reply?.failed) {
+        const message = `Версия ${reply.target} не установлена. Запущена Aurora ${reply.current}. Повторите обновление и подтвердите запрос Windows.`;
+        toast(message, 'error');
+        if (note) note.textContent = message;
+        return;
+      }
       if (!reply?.to) return;
       const parts = updateVeil();
       if (!parts.veil) return;
@@ -269,10 +279,12 @@ function bindUpdates() {
     .catch(() => {});
 
   checkBtn?.addEventListener('click', () => {
+    noticeClose?.();
+    noticeClose = null;
     label.textContent = 'Проверяем обновления…';
     window.auroraHost?.update?.('check').then((reply) => paint(reply?.status)).catch(() => {});
   });
-  installBtn?.addEventListener('click', () => installUpdate());
+  installBtn?.addEventListener('click', applyUpdate);
   $('[data-action="update-later"]')?.addEventListener('click', () => setVeil(false));
 }
 
