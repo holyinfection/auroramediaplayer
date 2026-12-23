@@ -183,7 +183,17 @@ def _entry_to_track(entry: Dict[str, Any], source: str) -> Dict[str, Any]:
     if source == "soundcloud":
         page = entry.get("webpage_url") or entry.get("url") or ""
         title = entry.get("title") or "Без названия"
-        artist = entry.get("uploader") or entry.get("channel") or "SoundCloud"
+        # Reposts often belong to a label. Prefer publisher credits when
+        # available so history and artist discovery refer to the musician.
+        credits = entry.get("artists") or []
+        if isinstance(credits, str):
+            credits = [credits]
+        credits = [name for name in credits if isinstance(name, str)]
+        genres = entry.get("genres") or []
+        if isinstance(genres, str):
+            genres = [genres]
+        artist = (", ".join(credits) or entry.get("artist") or entry.get("uploader")
+                  or entry.get("channel") or "SoundCloud")
         thumb = _best_thumbnail(entry)
         duration = entry.get("duration") or 0
         track_id = str(entry.get("id") or page)
@@ -193,6 +203,8 @@ def _entry_to_track(entry: Dict[str, Any], source: str) -> Dict[str, Any]:
             "title": title,
             "artist": artist,
             "album": "",
+            "genre": entry.get("genre") or (genres[0] if genres else ""),
+            "genres": genres,
             "duration": int(duration) if duration else 0,
             "cover": thumb,
             "url": page,
@@ -355,6 +367,12 @@ def search_iter(query: str, source: str, limit: int = 20):
 
     if last_error is not None:
         raise last_error
+
+def soundcloud_permalink(track_id: str) -> str:
+    """Recover a missing page by exact id, without guessing from a title."""
+    with yt_dlp.YoutubeDL(_sc_session()) as ydl:
+        return _ensure_sc_url(ydl, {"id": track_id})
+
 
 def _ensure_sc_url(ydl, track: Dict[str, Any]) -> str:
     """Return track['url'] or recover it via SoundCloud API / search."""

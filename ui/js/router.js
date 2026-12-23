@@ -8,7 +8,7 @@ import { leaveNow, renderNow } from './now.js';
 import { loadPlaylists, openPlaylist } from './playlists.js';
 import { runSearch } from './search.js';
 import { paintSettingsControls } from './settings-view.js';
-import { api, saveLocal, setQueueSource, state } from './state.js';
+import { api, saveLocal, state } from './state.js';
 import { loadWaves } from './streams.js';
 
 // ---------------------------------------------------------------------------
@@ -128,6 +128,10 @@ function applyRoute(view, params) {
 
 /** The original screen switch, without any routing. */
 function gotoScreen(view) {
+  if (view === 'search' && document.body.dataset.view !== 'search') {
+    // Drop any half-typed query left behind when navigating during debounce.
+    $('[data-search-input]').value = state.query || '';
+  }
   state.view = view;
   document.body.dataset.view = view;
   $$('.view').forEach((node) => {
@@ -184,10 +188,10 @@ async function restoreRoute() {
     openPlaylist(params.openPlaylistId, { push: false });
     return;
   }
-  if (view === 'search' && params.query) {
+  if (view === 'search' && (params.query || state.query)) {
     const input = $('[data-search-input]');
-    if (input) input.value = params.query;
-    await runSearch(params.query, { push: false });
+    if (input) input.value = params.query || '';
+    await runSearch(params.query || '', { push: false });
   }
 }
 
@@ -294,8 +298,6 @@ export function bindRouterLinks() {
       if (node.dataset.goto === 'likes') {
         const heading = $('.view[data-view="likes"] .page-title');
         if (heading) heading.textContent = 'Любимое';
-        setQueueSource('library');
-        state.queue = state.library.slice();
         paintLikes();
       }
       goto(node.dataset.goto);

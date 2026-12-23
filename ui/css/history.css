@@ -1,0 +1,140 @@
+/* Use the onboarding backdrop while keeping the two compact dialogs. */
+.modal.history-modal {
+  top: 36px;
+  -webkit-app-region: no-drag;
+  backdrop-filter: blur(18px) saturate(130%);
+  background: radial-gradient(70% 55% at 50% 25%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 75%), var(--scrim);
+}
+.history-modal .modal__card {
+  max-height: min(86vh, calc(100vh - 60px));
+  padding: 20px 24px;
+  gap: 16px;
+}
+.history-modal .modal__title { font-size: 24px; letter-spacing: -.03em; }
+.history-modal .modal__actions {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.history-modal [data-action="clear-history"] { margin-right: auto; color: var(--ink-2); }
+.history-modal [data-action="clear-history"]:enabled:hover { color: var(--danger); }
+.history-modal .btn svg { width: 16px; height: 16px; }
+.history-modal .history-modal__body { overscroll-behavior: contain; gap: 20px; }
+.history-modal__body > .hint { margin: 32px auto; text-align: center; }
+.history-modal .history-row { gap: 12px; padding: 8px; }
+.history-modal .history-row__cover { width: 40px; height: 40px; }
+.history-row__cover img { width: 100%; height: 100%; object-fit: cover; }
+.history-modal .history-row__title { font-size: 14px; }
+.history-modal .history-row__when,
+.history-modal .history-row__played,
+.history-modal .recap-row__meta {
+  font-size: 12px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.history-modal .history-row__when { min-width: 88px; text-align: right; }
+.history-modal .history-row__played { min-width: 80px; }
+
+.recap-modal__total {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.recap-modal__total strong { color: var(--history-accent, var(--accent)); font-size: 32px; letter-spacing: -.04em; }
+.recap-modal__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 24px;
+}
+.recap-modal .recap-modal__subtitle { font-size: 16px; margin: 0; }
+.recap-modal__subtitle + p { color: var(--ink-2); font-size: 12px; margin: 2px 0 12px; }
+.recap-modal .recap-row { min-height: 52px; gap: 8px; padding: 6px 4px; }
+.recap-modal .recap-row__rank { width: 14px; text-align: left; }
+.recap-row:first-child .recap-row__rank { color: var(--history-accent, var(--accent)); font-weight: 700; }
+@media (max-width: 690px) {
+  .recap-modal__columns { grid-template-columns: minmax(0, 1fr); }
+  .history-modal .modal__card { padding: 16px; }
+  .history-modal .history-row { flex-wrap: wrap; gap: 4px 8px; }
+  .history-modal .history-row__meta { flex-basis: 50%; }
+  .history-modal .history-row__when { margin-left: 48px; text-align: left; }
+  .history-modal .history-row__played { margin-left: auto; }
+}
+body[data-theme="light"] .history-modal {
+  --history-accent: color-mix(in srgb, var(--accent) 62%, var(--ink));
+}
+
+/* Year in review. Reuse the history rows, onboarding type and spacing. */
+.recap-modal .modal__card { width: min(880px, calc(100vw - 48px)); }
+.recap-modal .modal__title { font-size: clamp(24px, 3.2vw, 32px); font-weight: 800; letter-spacing: -.02em; }
+.recap-year {
+  margin-right: auto;
+  padding: 6px 12px;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.recap-modal .history-modal__body { display: block; padding-right: 8px; }
+.recap-modal .history-modal__body > * + * {
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.recap-modal .history-modal__body > .hint { margin: 32px 0; text-align: center; }
+.recap-modal .recap-row__meta { text-align: right; color: var(--ink); }
+.recap-row__meta small { display: block; font-size: 11px; color: var(--ink-2); }
+.recap-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.recap-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--r-8);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.recap-stat strong { font-size: 16px; color: var(--ink); letter-spacing: -.02em; }
+.recap-note { font-size: 12px; color: var(--ink-2); margin: 12px 0 0; line-height: 1.5; }
+.recap-share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content 50px;
+  align-items: baseline;
+  gap: 6px 8px;
+  padding: 6px 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.recap-share strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+.recap-share strong::first-letter { text-transform: uppercase; }
+.recap-share span { color: var(--ink-2); }
+.recap-share b { text-align: right; }
+.recap-share meter { grid-column: 1 / -1; width: 100%; height: 8px; }
+.recap-share meter::-webkit-meter-bar { border: none; background: var(--line); }
+.recap-share meter::-webkit-meter-optimum-value { background: var(--accent); border-radius: 4px; }
+.recap-peaks { font-size: 13px; margin: 20px 0 -4px; }
+.recap-bars {
+  display: flex;
+  gap: 4px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.recap-bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.recap-bars i { width: 60%; max-width: 32px; min-height: 2px; border-radius: 4px; background: var(--accent); }
+.recap-bars i.is-empty { background: var(--line-strong); }
+@media (max-width: 785px) {
+  .recap-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .recap-modal__columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+  .recap-bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 12px; }
+  .recap-stat strong { font-size: 14px; }
+  .recap-modal .modal__actions .btn { padding: 0 8px; }
+}

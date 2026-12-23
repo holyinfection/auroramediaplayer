@@ -5,12 +5,12 @@ import { actions } from './actions.js';
 import { icon } from './icons.js';
 import { engine, lyrics, visualizer } from './instances.js';
 import { bindMediaSession, clearMediaSession, updateMediaSession } from './mediasession.js';
-import { renderNow, renderTransport, updateTimeline } from './now.js';
+import { renderNow, renderTransport, stopCoverMotion, updateTimeline } from './now.js';
 import { clearDiscordPresence, syncDiscordPresence } from './presence.js';
 import { api, currentQueueSource, notify, sameTrack, saveLocal, settings, state, trackKey } from './state.js';
 import { armCrossfade, crossfadeSeconds, prefetchStation, setCrossfadeArmed, step } from './transport.js';
 import { toast } from './ui.js';
-import { addDislike, artistIdOf, isDisliked } from './dislikes.js';
+import { addDislike, artistIdOf, isDisliked, removeDislike } from './dislikes.js';
 import { beginListening, flushListening, updateListening } from './history.js';
 
 // ---------------------------------------------------------------------------
@@ -48,6 +48,7 @@ async function playTrack(track, list = null, index = -1) {
   notify();
   renderNow();
   renderTransport();
+  setLyricsShown(false);
   lyrics.render(null);
 
   // A station is topped up while there is still something to play, so the
@@ -129,6 +130,7 @@ async function restartTrack() {
   try {
     await engine.play();
     state.playing = true;
+    beginListening(state.current, { fromPotok: ['wave', 'ywave'].includes(currentQueueSource) });
     reportTrackStart(state.current);
   } catch (err) {
     if (!isAbortError(err)) toast(`Не удалось запустить: ${err.message}`, 'error');
@@ -421,11 +423,14 @@ export async function dislikeTrack(track = state.current) {
     toast('Ничего не играет');
     return false;
   }
-  if (isDisliked(track)) {
-    toast('Этот трек уже отмечен «Не то»');
-    return true;
-  }
   try {
+    if (isDisliked(track)) {
+      await removeDislike(track);
+      sendFeedback('undislike', track, 0);
+      actions.renderNow?.();
+      toast('Дизлайк снят');
+      return false;
+    }
     const added = await addDislike(track.id ?? track.track_id ?? track, artistIdOf(track));
     if (!added) {
       toast('Не удалось отметить трек', 'error');
@@ -437,8 +442,7 @@ export async function dislikeTrack(track = state.current) {
   }
   sendFeedback('dislike', track, 0);
   actions.renderNow?.();
-  actions.paintLikes?.();
-  toast('Не то — учтём. Больше не попадётся');
+  toast('Дизлайк учтён');
   if (state.current && sameTrack(state.current, track)) {
     suppressSkip = true;
     try {
@@ -503,7 +507,9 @@ function applyShuffle() {
 /**
  * Whether the words column is shown at all. With no words for the track the
  * column is removed and the rest of the block centres itself in the window.
- */function setLyricsShown(shown) {
+ */
+function setLyricsShown(shown) {
+  if (shown) stopCoverMotion();
   const now = $('.now');
   if (now) now.classList.toggle('now--no-lyrics', !shown);
 }
@@ -521,12 +527,14 @@ async function loadLyrics(track) {
       duration: Math.round(track.duration || 0),
       album: track.album || '',
     });
+    if (track !== state.current) return;
     state.lyrics = data;
     // No lyrics found means no lyrics panel: the player shows only art.
     const hasLyrics = Boolean((data.lines && data.lines.length) || data.plain);
     setLyricsShown(hasLyrics);
     lyrics.render(hasLyrics ? data : null);
   } catch (err) {
+    if (track !== state.current) return;
     setLyricsShown(false);
     lyrics.render(null);
   }
@@ -608,6 +616,8 @@ export function bindPlayback() {
     if (state.playing) syncSystemMedia();
   });
   engine.on('ended', () => {
+    updateListening(engine.currentTime);
+    flushListening();
     const track = state.current;
     reportTrackFinished(track, {
       played: Number(engine.currentTime) || 0,

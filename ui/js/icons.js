@@ -20,8 +20,10 @@ const paths = {
   mute: '<path d="M4 9.5h3L12 5v14L7 14.5H4z" fill="currentColor" stroke="none"/><path d="m16 9.5 4.5 5M20.5 9.5l-4.5 5"/>',
   text: '<path d="M5 6h14M5 12h10M5 18h7"/>',
   edit: '<path d="M4.5 19.5h4L19 9a2.1 2.1 0 0 0-3-3L5.5 16.5l-1 3Z"/><path d="M14.5 7.5l2.8 2.8"/>',
-  // Thumb down: the one-tap "not this" for the Yandex wave strip.
-  thumbDown: '<path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>',
+  // Split the heart around the slash so it remains visible when filled.
+  thumbDown: '<path class="heart-off" d="M4.6 7.6C1 13 9.5 19 12 20.5L15 18M8 5a5 5 0 0 1 4 2.2C16 2 24 7 17.8 15"/><line x1="4" y1="4" x2="20" y2="20"/>',
+  more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></g>',
+  link: '<path d="M10 13.8a4.6 4.6 0 0 0 6.5 0l3.2-3.2a4.6 4.6 0 0 0-6.5-6.5l-1.6 1.6M14 10.2a4.6 4.6 0 0 0-6.5 0l-3.2 3.2a4.6 4.6 0 0 0 6.5 6.5l1.6-1.6"/>',
   trash: '<path d="M4.5 7h15M9 7V4.8h6V7M6.5 7l.9 12.2h9.2L17.5 7"/>',
   folder: '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.2l2 2.4h7.8a2 2 0 0 1 2 2v6.6a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/>',
   external: '<path d="M13.5 4.5H20v6.5M20 4.5l-8.4 8.4"/><path d="M18 14v4.2a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 18.2V7.8A1.8 1.8 0 0 1 5.8 6H10"/>',

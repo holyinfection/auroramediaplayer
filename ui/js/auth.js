@@ -44,6 +44,7 @@ async function pollYandexLogin() {
     paintYandex();
     renderSources();
     toast(`Вошли как ${data.login || 'пользователь'}`, 'ok');
+    document.dispatchEvent(new Event('aurora:taste-change'));
     loadLikes();
   } catch (err) {
     $('[data-device-state]').textContent = `Ошибка: ${err.message}`;

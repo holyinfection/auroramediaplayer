@@ -385,6 +385,10 @@ def _genre_overlap(a: Iterable[str], b: Iterable[str]) -> float:
     return len(left & right) / len(left | right)
 
 
+def _diversity_artists(track: Dict[str, Any]) -> List[str]:
+    return _artist_ids(track) or _artist_names(track)
+
+
 def emit(
     pool: Sequence[Dict[str, Any]],
     count: int,
@@ -421,10 +425,10 @@ def emit(
             # Uphold the artist rule at the very front too: if the shortlist is
             # dominated by one artist, keep only its best track so the opener
             # does not always come from whoever is liked most.
-            top_artist = set(_artist_ids(shortlist[0]))
+            top_artist = set(_diversity_artists(shortlist[0]))
             spread: List[Dict[str, Any]] = []
             for track in shortlist:
-                if set(_artist_ids(track)) & top_artist and track is not shortlist[0]:
+                if set(_diversity_artists(track)) & top_artist and track is not shortlist[0]:
                     continue
                 spread.append(track)
             if len(spread) < 3:
@@ -458,7 +462,7 @@ def emit(
     if chosen:
         opener = chosen[0]
         available.remove(opener)
-        recent_artists.append(set(_artist_ids(opener)))
+        recent_artists.append(set(_diversity_artists(opener)))
         recent_genres.append(set(split_genres(opener.get("genre"))))
         album = str(opener.get("album_id") or "")
         if album:
@@ -470,7 +474,7 @@ def emit(
         best_value = -1e9
         for track in available:
             value = track.get("_score", 0.0)
-            artists = set(_artist_ids(track))
+            artists = set(_diversity_artists(track))
             genres = set(split_genres(track.get("genre")))
             album = str(track.get("album_id") or "")
 
@@ -500,7 +504,7 @@ def emit(
             break
         chosen.append(best)
         available.remove(best)
-        recent_artists.append(set(_artist_ids(best)))
+        recent_artists.append(set(_diversity_artists(best)))
         recent_genres.append(set(split_genres(best.get("genre"))))
         recent_artists[:] = recent_artists[-3:]
         recent_genres[:] = recent_genres[-2:]
@@ -776,27 +780,107 @@ def track_matches_filters(track: Dict[str, Any], filters: Optional[Dict[str, Any
     return True
 
 
-def mix_soundcloud(
-    tracks: Sequence[Dict[str, Any]],
-    extra: Sequence[Dict[str, Any]],
-    share: float = 0.10,
+def seed_names(seeds: Sequence[Dict[str, Any]]) -> List[str]:
+    """Collect actual artists, never synthetic genre seeds or service labels."""
+    names = {}
+    for seed in seeds:
+        if str(seed.get("id", "")).startswith("genre:"):
+            continue
+        for name in _artist_names(seed):
+            if name not in ("soundcloud", "youtube"):
+                names.setdefault(name, None)
+    return list(names)
+
+
+def similar_artist_names(name: str, hits: Sequence[Dict[str, Any]]) -> List[str]:
+    """Infer neighbours from collabs, guest credits and remixers in SC search.
+
+    An uploader matching a free-text query alone is not evidence that the two
+    artists are related. Require an actual credit, with boundaries so that a
+    short alias can't match inside another artist's name.
+    """
+    key = _norm(name)
+    if not key:
+        return []
+    mentions = re.compile(r"(?<!\w)" + re.escape(key) + r"(?!\w)")
+    scores = Counter()
+    for hit in hits:
+        title = _norm(hit.get("title"))
+        artist = _norm(hit.get("artist"))
+        if not (mentions.search(artist) or mentions.search(title)):
+            continue
+        names = set(_artist_names(hit))
+        # SC upload titles commonly have the form "A x B - track (feat. C)".
+        parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
+        if len(parts) == 2 and mentions.search(parts[0]):
+            names.add(parts[0])
+        names.update(re.findall(r"\b(?:ft|feat|featuring)\.?\s+([^()\[\]·]+)", title))
+        names.update(re.findall(r"[\[(]([^()\[\]]+?)\s+(?:remix|edit|flip)[\])]", title))
+        candidates = set()
+        for value in names:
+            candidates.update(re.split(r"\s+(?:x|&|feat\.?|ft\.?)\s+|,\s*", value))
+        for candidate in sorted(candidates):
+            if (candidate and candidate != key and len(candidate) <= 80
+                    and candidate not in ("soundcloud", "youtube", "unknown")):
+                scores[candidate] += 1
+    return [artist for artist, _ in scores.most_common(8)]
+
+
+def soundcloud_pool(
+    results: Dict[str, List[Dict[str, Any]]], seeds: List[Dict[str, Any]],
+    mode: str, filters: Dict[str, Any], blocked: Set[str], dislikes: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """Interleave a small SoundCloud share into an otherwise Yandex station."""
-    out = list(tracks)
-    pool = [dict(t) for t in extra if isinstance(t, dict) and t.get("id")]
-    if not out or not pool:
-        return out
-    want = max(1, int(round(len(out) * share)))
-    inserted = 0
-    step = max(2, int(round(1 / share))) if share > 0 else len(out) + 1
-    result: List[Dict[str, Any]] = []
-    for index, track in enumerate(out):
-        result.append(track)
-        if inserted < want and index and index % step == 0 and pool:
-            result.append(pool.pop(0))
-            inserted += 1
-    if inserted < want and pool:
-        result.insert(min(1, len(result)), pool.pop(0))
+    """Rank actual catalogue matches above reuploads and title mentions."""
+    known = set(seed_names(seeds))
+    genres = {g for t in seeds for g in split_genres(t.get("genre"))}
+    ranked = {}
+    for query, hits in results.items():
+        name = _norm(query)
+        mentions = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
+        for index, track in enumerate(hits):
+            if (not track.get("id") or track.get("source") != "soundcloud"
+                    or track_key(track) in blocked or not track.get("available", True)
+                    or not track.get("playable", True) or not _fits_duration(track)
+                    or not track_matches_filters(track, filters)):
+                continue
+            artist = _norm(track.get("artist"))
+            title = _norm(track.get("title"))
+            direct = artist == name
+            if not direct and not (mentions.search(artist) or mentions.search(title)):
+                continue
+            familiar = artist in known or name in known
+            if (mode == "unknown" and familiar) or (mode in ("familiar", "deeper") and not familiar):
+                continue
+            score = 0.6 if direct else 0.35
+            score += 0.2 * _genre_overlap(genres, split_genres(track.get("genre")))
+            position = (index + 1) / max(1, len(hits))
+            score += 0.15 * (position if mode == "deeper" else 1 - position)
+            key = track_key(track)
+            if key not in ranked or ranked[key]["_score"] < score:
+                ranked[key] = dict(track, _score=score)
+    return apply_dislike_weights(list(ranked.values()), dislikes)
+
+
+def mix_soundcloud(
+    tracks: Sequence[Dict[str, Any]], extra: Sequence[Dict[str, Any]],
+    share: int, count: int, offset: int = 0,
+) -> List[Dict[str, Any]]:
+    """Carry the cadence across small batches. 20% means one in five even
+    when the player asks for three at a time. Never dilute an SC-only mix.
+    """
+    if share == 100:
+        return list(extra[:count])
+    regular = iter(tracks)
+    cloud = iter(extra)
+    result = []
+    for i in range(offset, offset + count):
+        # Crossing the half-way point spaces the chosen slots evenly.
+        prefer_sc = (i * share + 50) % 100 + share >= 100
+        first, fallback = (cloud, regular) if prefer_sc else (regular, cloud)
+        item = next(first, None) or next(fallback, None)
+        if not item:
+            break
+        result.append(item)
     return result
 
 

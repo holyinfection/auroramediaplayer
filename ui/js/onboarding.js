@@ -1,6 +1,7 @@
 // First-launch onboarding (SPEC_04 §5): fullscreen borderless flow with marquee artist rows.
 
 import { api, setSettings, state } from './state.js';
+import { findArtist, normalizeArtist, portrait, relatedArtists } from './artist-discovery.js';
 import { toast } from './ui.js';
 
 export const onboardingVersion = 1;
@@ -19,12 +20,8 @@ const CATEGORIES = [
 
 let open = false;
 
-function commitVersion() {
-  try {
-    setSettings({ ...(state.settings || {}), onboardingVersion });
-  } catch {
-    state.settings = { ...(state.settings || {}), onboardingVersion };
-  }
+function commitVersion(waveSeeds = state.waveSeeds) {
+  setSettings({ ...state.settings, onboardingVersion, waveSeeds });
 }
 
 async function markSeen() {
@@ -48,105 +45,19 @@ function completed() {
   return Number.isFinite(value) && value >= onboardingVersion;
 }
 
-function coverUrl(raw) {
-  if (!raw) return '';
-  if (typeof raw === 'string') return raw;
-  if (typeof raw === 'object') return String(raw.url || raw.uri || raw.src || '');
-  return '';
-}
-
-function normalizeArtist(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const type = raw.type ?? raw.kind;
-  if (type && !/artist|артист/i.test(String(type))) return null;
-  const rawId = raw.id ?? raw.artist_id ?? raw.artistId;
-  if (rawId === null || rawId === undefined || rawId === '') return null;
-  const id = String(rawId).trim();
-  if (!id) return null;
-  const name = String(raw.name || raw.artist_name || raw.title || id).trim();
-  const cover = coverUrl(raw.cover || raw.avatar || raw.image || raw.photo || raw.thumbnail || raw.cover_url || raw.avatar_url);
-  return { id, name, cover };
-}
-
-function uniq(list) {
-  const map = new Map();
-  for (const item of list) {
-    const artist = normalizeArtist(item);
-    if (artist && !map.has(artist.id)) map.set(artist.id, artist);
-  }
-  return [...map.values()];
-}
-
-function extractArtists(data) {
-  if (Array.isArray(data)) return uniq(data);
-  if (!data || typeof data !== 'object') return [];
-  const out = [];
-  const take = (value) => {
-    if (!value) return;
-    if (Array.isArray(value)) out.push(...value);
-    else if (typeof value === 'object') {
-      if (value.id) out.push(value);
-      else {
-        if (Array.isArray(value.items)) out.push(...value.items);
-        if (Array.isArray(value.artists)) out.push(...value.artists);
-        if (Array.isArray(value.results)) out.push(...value.results);
-      }
-    }
-  };
-  take(data.artists);
-  take(data.items);
-  take(data.results);
-  take(data.data);
-  if (Array.isArray(data.tracks)) {
-    for (const track of data.tracks) {
-      if (Array.isArray(track?.artists)) out.push(...track.artists);
-    }
-  }
-  return uniq(out);
-}
-
-async function searchArtists(query, limit) {
-  try {
-    const data = await api.get('/api/search', { q: query, kind: 'artist', type: 'artist', limit });
-    return extractArtists(data);
-  } catch {
-    return null;
-  }
-}
-
 async function artistsForCategory(category) {
-  const baseNames = [...(category.artists || [])];
-  try {
-    // 1. Получаем опорных + похожих через бэкенд, но забираем оттуда только уникальные ники
-    const data = await api.get('/api/search', {
-      q: baseNames.join('|'),
-      kind: 'artist',
-      type: 'artist',
-      similar: '1',
-      limit: 20,
-    });
-    const rawList = extractArtists(data);
-    const seenNames = new Set(baseNames.map((n) => n.toLowerCase()));
-    for (const item of rawList) {
-      const name = String(item?.name || '').trim();
-      if (!name || seenNames.has(name.toLowerCase())) continue;
-      seenNames.add(name.toLowerCase());
-      baseNames.push(name);
-    }
-  } catch {
-    /* если similar упал — просто фетчим базовый список */
-  }
-
-  // 2. Весь итоговый список ников (базовые + похожие) параллельно резолвим через обычный поиск за аватарками
-  const hits = await Promise.all(
-    baseNames.slice(0, 16).map(async (name) => {
-      const res = await searchArtists(name, 1);
-      return res && res.length ? res[0] : null;
-    }),
-  );
-  return uniq(hits.filter(Boolean));
+  const names = category.artists || [];
+  const related = await relatedArtists(names);
+  const byName = new Map(related.map((artist) => [artist.name.toLowerCase(), artist]));
+  const keys = new Set([...names.map((name) => name.toLowerCase()), ...byName.keys()]);
+  const hits = await Promise.all([...keys].slice(0, 16).map(async (key) => {
+    const artist = byName.get(key);
+    if (artist?.cover) return artist;
+    const match = await findArtist(artist?.name || key);
+    return artist && match?.id !== artist.id ? artist : match;
+  }));
+  return [...new Map(hits.filter(Boolean).map((artist) => [artist.id, artist])).values()];
 }
-
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -160,15 +71,7 @@ function avatarNode(artist) {
   const initials = el('span', 'onboarding-artist__initials', (artist.name.trim()[0] || '♪').toUpperCase());
   initials.setAttribute('aria-hidden', 'true');
   holder.appendChild(initials);
-  if (artist.cover) {
-    const img = document.createElement('img');
-    img.alt = '';
-    img.loading = 'lazy';
-    img.referrerPolicy = 'no-referrer';
-    img.src = artist.cover;
-    img.addEventListener('error', () => img.remove());
-    holder.appendChild(img);
-  }
+  if (artist.cover) holder.appendChild(portrait(artist));
   return holder;
 }
 
@@ -465,15 +368,15 @@ async function maybeShowOnboarding() {
     nextBtn.textContent = 'Сохраняем…';
 
     const seeds = {
-      artists: [...view.artists.values()].map((artist) => ({ id: artist.id, name: artist.name })),
+      artists: [...view.artists.values()].map((artist) => ({ id: artist.id, name: artist.name, cover: artist.cover })),
       genres: CATEGORIES.filter((c) => view.genres.has(c.id)).map((c) => c.title),
       timestamp: Date.now(),
     };
 
     try {
       const saved = await api.post('/api/settings/save', { waveSeeds: seeds, onboardingVersion });
-      state.waveSeeds = saved && typeof saved === 'object' && saved.waveSeeds ? saved.waveSeeds : seeds;
-      commitVersion();
+      commitVersion(saved?.waveSeeds ?? seeds);
+      document.dispatchEvent(new Event('aurora:taste-change'));
       try {
         globalThis.localStorage?.setItem('onboardingVersion', String(onboardingVersion));
       } catch {

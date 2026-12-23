@@ -5,12 +5,102 @@ import { $, $$, fmtTime } from './dom.js';
 import { icon, sourceMark } from './icons.js';
 import { engine, lyrics, visualizer } from './instances.js';
 import { toFileUrl } from './fileurl.js';
-import { isLiked, state, trackKey } from './state.js';
+import { currentQueueSource, isLiked, state, trackKey } from './state.js';
 import { isDisliked } from './dislikes.js';
 
 // ---------------------------------------------------------------------------
 // now playing
 // ---------------------------------------------------------------------------
+// Measure the visible covers before updating their slots. During rapid skips
+// the next move starts at the current interpolated positions.
+const coverMotion = new Set();
+
+export function stopCoverMotion() {
+  for (const animation of coverMotion) animation.cancel();
+  coverMotion.clear();
+}
+
+function prepareSlide(key) {
+  const center = $('.now__art .artifact__cover');
+  if (center.dataset.coverKey === key) return;
+  const previous = center.dataset.coverKey;
+  center.dataset.coverKey = key;
+  const slots = [center, ...$$('[data-adjacent]')];
+  const incoming = slots.find(slot => slot !== center && slot.dataset.coverKey === key && !slot.hidden);
+  if (!previous || !incoming || !document.querySelector('.is-now .now--no-lyrics')
+      || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    stopCoverMotion();
+    return;
+  }
+  const positions = new Map();
+  for (const slot of slots) {
+    if (slot.hidden) continue;
+    const style = getComputedStyle(slot);
+    positions.set(slot === center ? previous : slot.dataset.coverKey, {
+      rect: slot.getBoundingClientRect(), opacity: style.opacity, filter: style.filter,
+    });
+  }
+  stopCoverMotion();
+  return () => {
+    for (const slot of slots) {
+      if (slot.hidden) continue;
+      const old = positions.get(slot.dataset.coverKey);
+      const rect = slot.getBoundingClientRect();
+      if (!rect.width) continue;
+      const start = { opacity: 0 };
+      if (old?.rect.width) {
+        const dx = old.rect.x + old.rect.width / 2 - rect.x - rect.width / 2;
+        const dy = old.rect.y + old.rect.height / 2 - rect.y - rect.height / 2;
+        const base = new DOMMatrix(getComputedStyle(slot).transform === 'none'
+          ? undefined : getComputedStyle(slot).transform);
+        start.transform = base.translate(dx, dy).scale(old.rect.width / rect.width).toString();
+        start.opacity = old.opacity;
+        start.filter = old.filter;
+      }
+      const animation = slot.animate([{ ...start, offset: 0 }, {}], {
+        duration: 480, easing: 'cubic-bezier(.22,.72,.24,1)',
+      });
+      coverMotion.add(animation);
+      animation.onfinish = () => coverMotion.delete(animation);
+    }
+  };
+}
+
+// Player image elements survive track changes. A failed request must only
+// hide its own image, never the next cover loaded into the same slot.
+function paintCover(img, track, fallback) {
+  if (!img) return;
+  const url = toFileUrl(track?.cover || track?.cover_url);
+  const show = visible => {
+    img.hidden = !visible;
+    if (fallback) fallback.hidden = visible;
+  };
+  if (!url) {
+    img.onload = img.onerror = null;
+    img.removeAttribute('src');
+    show(false);
+    return;
+  }
+  if (img.getAttribute('src') === url) return;
+  img.onload = () => {
+    if (img.naturalWidth) show(true);
+  };
+  img.onerror = () => {
+    if (img.complete && !img.naturalWidth) show(false);
+  };
+  img.src = url;
+  show(true);
+}
+
+export function paintNeighbours() {
+  for (const img of $$('[data-adjacent]')) {
+    const index = state.queueIndex + Number(img.dataset.adjacent);
+    const track = state.queue[index];
+    img.dataset.coverKey = trackKey(track);
+    paintCover(img, trackKey(track) === trackKey(state.current) ? null : track);
+  }
+}
+
 function renderNow() {
   const track = state.current;
   const stage = $('[data-stage]');
@@ -18,6 +108,12 @@ function renderNow() {
   const content = $('[data-stage-content]');
   if (!stage || !empty || !content) return;
 
+  const slide = prepareSlide(trackKey(track));
+  paintNeighbours();
+  const tabs = $('.station-tabs');
+  if (!tabs.hasAttribute('aria-busy')) {
+    tabs.hidden = !track || !['wave', 'ywave'].includes(currentQueueSource);
+  }
   if (!track) {
     stage.dataset.stage = 'empty';
     empty.hidden = false;
@@ -29,20 +125,7 @@ function renderNow() {
   empty.hidden = true;
   content.hidden = false;
 
-  const cover = track.cover ? toFileUrl(track.cover) : '';
-  const img = $('[data-now-cover]');
-  const fallback = $('[data-now-cover-fallback]');
-  if (img) {
-    if (cover) {
-      img.src = cover;
-      img.hidden = false;
-      if (fallback) fallback.hidden = true;
-    } else {
-      img.removeAttribute('src');
-      img.hidden = true;
-      if (fallback) fallback.hidden = false;
-    }
-  }
+  paintCover($('[data-now-cover]'), track, $('[data-now-cover-fallback]'));
   $('[data-now-title]').textContent = track.title || 'Без названия';
   paintArtists($('[data-now-artists]'), track);
   // The service is shown as its real logo, not as a word.
@@ -67,6 +150,7 @@ function renderNow() {
     dislikeBtn.setAttribute('aria-pressed', String(on));
   }
 
+  slide?.();
   renderMini();
   renderActiveRows();
 }
@@ -132,20 +216,7 @@ function renderMini() {
   $('[data-mini-title]').textContent = track ? track.title || 'Без названия' : 'Ничего не играет';
   paintArtists($('[data-mini-artists]'), track, { className: 'player__artist-link' });
 
-  const cover = track?.cover ? toFileUrl(track.cover) : '';
-  const img = $('[data-mini-cover]');
-  const placeholder = $('[data-mini-cover-empty]');
-  if (img) {
-    if (cover) {
-      img.src = cover;
-      img.hidden = false;
-      if (placeholder) placeholder.hidden = true;
-    } else {
-      img.removeAttribute('src');
-      img.hidden = true;
-      if (placeholder) placeholder.hidden = false;
-    }
-  }
+  paintCover($('[data-mini-cover]'), track, $('[data-mini-cover-empty]'));
 
   // The service is its real logo right after the title, not a word.
   const chip = $('[data-mini-source]');
@@ -168,7 +239,7 @@ function renderMini() {
     const on = Boolean(track) && isDisliked(track);
     dislike.classList.toggle('is-disliked', on);
     dislike.setAttribute('aria-pressed', String(on));
-    dislike.setAttribute('aria-label', on ? 'Уже отмечено «Не то»' : 'Не то');
+    dislike.setAttribute('aria-label', on ? 'Снять дизлайк' : 'Не то');
   }
 }
 
@@ -177,15 +248,16 @@ function renderActiveRows() {
   $$('[data-track]').forEach((row) => row.classList.toggle('is-active', row.dataset.track === key));
   $$('[data-track]').forEach((row) => {
     const button = row.querySelector?.('[data-action="dislike-track"]');
-    if (!button) return;
     const on = isDisliked(row.dataset.track || '');
     row.classList.toggle('is-disliked', on);
+    if (!button) return;
     button.setAttribute('aria-pressed', String(on));
     button.classList.toggle('is-disliked', on);
   });
 }
 
 function renderTransport() {
+  document.body.classList.toggle('is-playing', state.playing && !state.buffering);
   const name = state.buffering ? 'spinner' : state.playing ? 'pause' : 'play';
   $$('[data-play-icon]').forEach((iconNode) => {
     if (iconNode.dataset.icon !== name) {
@@ -262,6 +334,7 @@ function updateTimeline(current, duration) {
  * so no stale pixels survive even if the animation loop is not running.
  */
 function leaveNow() {
+  stopCoverMotion();
   if (!visualizer) return;
   visualizer.resize();
   visualizer.clear();

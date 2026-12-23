@@ -121,18 +121,19 @@
   display: flex;
   align-items: center;
   gap: var(--s-10);
-  /* `--s-14` does not exist in the token scale, and an invalid value in a
-     shorthand silently drops the whole declaration — which is why the
-     magnifier sat flush against the edge. 16px is the nearest real step. */
   padding: 0 var(--s-16);
-  height: 46px;
+  height: 48px;
   border-radius: var(--r-10);
   border: 1px solid var(--line);
   background: var(--surface-2);
   margin-bottom: var(--s-20);
   transition: border-color var(--dur-2) var(--ease);
 }
-.searchbar:focus-within { border-color: var(--line-strong); }
+.searchbar:focus-within { border-color: var(--accent); }
+.searchbar:focus-within .searchbar__icon { color: var(--accent); }
+.searchbar:has(input:placeholder-shown) [data-search-clear],
+.searchbar:has(input:not(:placeholder-shown)) .kbd,
+.searchbar:focus-within .kbd { display: none; }
 .searchbar__icon {
   width: 17px;
   height: 17px;
@@ -146,13 +147,10 @@
 .searchbar__icon svg { width: 100%; height: 100%; }
 .searchbar input { flex: 1; background: none; border: 0; outline: none; font-size: var(--t-14); }
 .searchbar input::placeholder { color: var(--ink-3); }
-/* The Enter pill is gone: it told people the one thing they already do in a
-   search field. The space it took now belongs to the text. */
 
-/* --------------------------------------------------------- search sources
-   The source switcher used to be three words. The marks are the real brand
-   artwork already shipped in ui/img, drawn white and tinted by the button. */
+/* Source picker */
 .searchsources {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: var(--s-4);
@@ -162,21 +160,28 @@
   border: 1px solid var(--line);
 }
 .searchsources__btn {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-12);
+  height: 32px;
+  font-size: var(--t-13);
+  font-weight: 500;
+  color: var(--ink-2);
   border: 0;
   border-radius: var(--r-8);
   background: transparent;
   cursor: pointer;
-  opacity: 0.5;
-  transition: opacity var(--dur-2) var(--ease), background var(--dur-2) var(--ease);
+  transition: background var(--dur-1) var(--ease);
 }
-.searchsources__btn img { width: 17px; height: 17px; display: block; }
-.searchsources__btn:hover { opacity: 0.8; }
+.searchsources__btn img { width: 16px; height: 16px; }
+body[data-theme="light"] img.source-mark,
+body[data-theme="light"] .searchsources__btn img { filter: brightness(0.25); }
+.searchsources__btn:hover { background: var(--surface-hover); }
 .searchsources__btn.is-active {
-  opacity: 1;
+  color: var(--ink);
+  font-weight: 600;
   background: var(--surface-3);
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
@@ -211,33 +216,84 @@
   line-height: 1.5;
   color: var(--ink-3);
 }
-/* Suggestions give the empty tab something to do. They run the same search a
-   typed query would, so they are shortcuts, not decoration. */
-.search-empty__chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--s-8);
-  margin-top: var(--s-6);
-  max-width: 52ch;
+/* Search and onboarding share the same artist portraits. */
+.suggestions { margin-top: var(--s-12); }
+.suggestions section + section { margin-top: var(--s-28); }
+.suggestions h3 {
+  margin: 0 0 var(--s-16);
+  font-size: var(--t-22);
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
-.search-empty__chips .chip {
-  padding: 6px 12px;
-  border-radius: 999px;
+.suggestions__grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, var(--portrait-size, 180px)));
+  gap: var(--s-16);
+}
+.suggestions button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--surface-2);
   border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
-  color: var(--ink-2);
-  font-size: var(--t-12);
-  cursor: pointer;
-  transition:
-    color var(--dur-2) var(--ease),
-    border-color var(--dur-2) var(--ease),
-    background var(--dur-2) var(--ease);
+  font-weight: 600;
+  container-type: inline-size;
 }
-.search-empty__chips .chip:hover {
-  color: var(--ink);
-  border-color: var(--line-strong);
-  background: var(--surface-3);
+.suggestions button:hover { border-color: var(--accent); }
+.suggestions img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.62);
+  transition: filter var(--dur-1) var(--ease);
+}
+.suggestions button:hover img { filter: brightness(0.75); }
+.suggestions button span {
+  position: relative;
+  max-width: 88%;
+  font-size: clamp(12px, 10cqi, 18px);
+  text-align: center;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.suggestions img + span { color: white; text-shadow: 0 1px 5px #000; }
+/* Keep two shelves in view on smaller screens. */
+.suggestions:has(section + section) {
+  --portrait-size: clamp(96px, calc(50vh - 232px), 180px);
+}
+@media (max-height: 880px) {
+  .view[data-view="search"]:has(.suggestions:not([hidden]) section + section) {
+    padding-block: var(--s-12);
+  }
+  .suggestions { margin-top: 0; }
+  .suggestions h3 { margin-bottom: var(--s-8); font-size: var(--t-18); }
+  .suggestions section + section { margin-top: var(--s-16); }
+}
+@media (max-height: 740px) {
+  .view[data-view="search"] :is(.page-head, .searchbar) {
+    margin-bottom: var(--s-8);
+  }
+}
+@media (max-width: 1160px) {
+  .suggestions__grid { gap: var(--s-12); }
+}
+@media (max-width: 990px) {
+  .suggestions__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 920px) {
+  .searchsources__btn:not(.is-active) span { display: none; }
 }
 
 /* ------------------------------------------------------------- track card */
@@ -288,7 +344,9 @@
 .track__add [data-icon] svg { width: 100%; height: 100%; }
 
 .track__eq { display: none; align-items: flex-end; gap: 2px; height: 12px; }
+.row.is-active .track__eq,
 .track.is-playing .track__eq { display: inline-flex; }
+.row.is-active .track__eq i,
 .track.is-playing .track__eq i {
   display: block; width: 2px; background: var(--accent); border-radius: 1px;
   animation: bars 900ms ease-in-out infinite;
@@ -296,6 +354,12 @@
 .track__eq i:nth-child(1) { height: 40%; animation-delay: -0.2s; }
 .track__eq i:nth-child(2) { height: 90%; animation-delay: -0.5s; }
 .track__eq i:nth-child(3) { height: 60%; animation-delay: -0.8s; }
+.row .track__eq { margin-right: var(--s-8); }
+.row .track__eq i { transform-origin: bottom; }
+body:not(.is-playing) .row.is-active .track__eq i { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .row.is-active .track__eq i { animation: none; }
+}
 @keyframes bars { 25% { transform: scaleY(0.4); } 75% { transform: scaleY(1); } }
 
 /* ------------------------------------------------------------- track row */
@@ -306,7 +370,7 @@
   align-items: center;
   gap: var(--s-10);
   width: 100%;
-  padding: 7px 8px;
+  padding: 8px;
   border-radius: var(--r-8);
   border: 1px solid transparent;
   text-align: left;
@@ -375,14 +439,14 @@
 .row:hover .row__play { opacity: 1; }
 .row__meta { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
 .row__title {
-  font-size: var(--t-13); font-weight: 600;
+  font-size: var(--t-14); font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .row__artist {
-  font-size: var(--t-12); color: var(--ink-2);
+  font-size: var(--t-13); color: var(--ink-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.row__time { color: var(--ink-3); font-size: 11px; min-width: 38px; text-align: right; }
+.row__time { color: var(--ink-3); font-size: var(--t-13); min-width: 40px; text-align: right; }
 .row__like, .row__menu, .row__add {
   width: 28px; height: 28px;
   display: grid; place-items: center;

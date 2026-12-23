@@ -20,6 +20,7 @@ import {
   bindCoverFallbacks,
   loadLikes,
   paintLikes,
+  toggleLike,
 } from './library.js';
 import {
   bindRouterLinks,
@@ -41,7 +42,7 @@ import {
   paintYandex,
   queueSettingsSave,
 } from './settings-view.js';
-import { bindStreams, extendWave, waveFromArtist, waveFromTrack, ywaveExtend, ywavePaint, ywaveSend } from './streams.js';
+import { bindStreams, extendWave, waveFromArtist, waveFromTrack, ywaveExtend, ywaveSend } from './streams.js';
 import { bindArtist, openArtist } from './artist.js';
 import { bindPlaylists, loadPlaylists, openPlaylistPicker } from './playlists.js';
 import { bindAuth, refreshStatus } from './auth.js';
@@ -65,6 +66,7 @@ window.__state = state;
 const visualizer = new Visualizer(
   {
     edge: $('[data-edgeviz]'),
+    ribbon: $('[data-ribbonviz]'),
     mini: $('[data-miniviz]'),
     cover: $('[data-coverviz]'),
   },
@@ -101,7 +103,6 @@ provideActions({
   syncSystemMedia,
   extendWave,
   ywaveExtend,
-  ywavePaint,
   ywaveSend,
   openArtist,
   openPlaylistPicker,
@@ -118,6 +119,7 @@ provideActions({
   waveFromArtist,
   loadDislikes,
   paintLikes,
+  toggleLike,
 });
 
 // ---------------------------------------------------------------------------
@@ -130,17 +132,19 @@ function bindKeys() {
       closeAllModals();
       return;
     }
-    if (typing) return;
+    if (typing || event.defaultPrevented || $('.modal:not([hidden])')) return;
     if (event.code === 'Space') {
+      if (event.target.matches('button:focus-visible, [role=button]:focus-visible')) return;
       event.preventDefault();
       toggle();
     } else if (event.code === 'ArrowRight' && event.shiftKey) {
       step(1);
     } else if (event.code === 'ArrowLeft' && event.shiftKey) {
       step(-1);
-    } else if (event.key === 'f' || event.key === 'F') {
-      $('[data-search-input]')?.focus();
+    } else if (event.code === 'KeyF' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
       goto('search');
+      $('[data-search-input]')?.focus();
     } else if ((event.ctrlKey || event.metaKey) && event.key === 'ArrowRight') {
       engine.seek(engine.currentTime + 5);
     } else if ((event.ctrlKey || event.metaKey) && event.key === 'ArrowLeft') {
@@ -302,13 +306,6 @@ async function initApp() {
   // First launch after an update: the wizard reads onboardingVersion from the
   // settings loaded above and raises it on the backend when finished.
   maybeShowOnboarding().catch((err) => console.error('onboarding', err));
-
-  // Restore which source was last used.
-  $$('[data-search-segs] .searchsources__btn').forEach((node) => {
-    const on = node.dataset.source === state.searchSource;
-    node.classList.toggle('is-active', on);
-    node.setAttribute('aria-selected', on ? 'true' : 'false');
-  });
 
   // The equalizer panel stays closed on start; being enabled is a separate
   // setting and does not mean the panel should cover the content.

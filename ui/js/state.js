@@ -28,7 +28,7 @@ export const state = {
   deviceCode: null,     // pending yandex device flow
   bypass: null,         // zapret status
   searchSource: 'yandex',
-  view: 'search',
+  view: 'wave',
   previousView: 'search',
   repeat: 'off',        // off | all | one
   shuffle: false,       // play the queue in random order
@@ -54,6 +54,7 @@ export let currentQueueSource = 'library';
 export function setSettings(next) {
   settings = next;
   state.settings = next;
+  if (next?.waveSeeds) state.waveSeeds = next.waveSeeds;
 }
 
 export function setPendingSettings(next) {

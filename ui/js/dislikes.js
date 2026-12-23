@@ -88,12 +88,13 @@ export async function loadDislikes() {
   return dislikes.list;
 }
 
-/**
- * Record one dislike. Returns true when the track is now marked (also when it
- * already was — the backend has no per-track remove route, so this is not a
- * toggle-off). Source prefixes are stripped from both ids, like the backend
- * strips the track id on the way in.
- */
+export async function removeDislike(track) {
+  const id = trackIdOf(track);
+  await api.post('/api/dislikes/remove', { track_id: id });
+  dislikes.list = dislikes.list.filter((item) => trackIdOf(item) !== id);
+  dislikes.updated = Date.now();
+}
+
 export async function addDislike(trackId, artistId = '') {
   const id = trackIdOf(typeof trackId === 'object' ? trackId : { id: trackId });
   if (!id) return false;

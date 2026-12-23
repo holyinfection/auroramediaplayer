@@ -1,12 +1,11 @@
 // Library: liked tracks and the shared cover fallback handler.
 
-import { $, $$, escapeHtml, fmtTime } from './dom.js';
+import { $, $$, escapeHtml } from './dom.js';
 import { actions } from './actions.js';
-import { toFileUrl } from './fileurl.js';
+import { buildRow } from './rows.js';
 import { icon } from './icons.js';
-import { api, notify, sameTrack, state, trackKey } from './state.js';
+import { api, notify, state, trackKey } from './state.js';
 import { toast, tracksLabel } from './ui.js';
-import { isDisliked } from './dislikes.js';
 
 // ---------------------------------------------------------------------------
 // library / likes
@@ -40,53 +39,19 @@ async function paintLikes() {
   const count = $('[data-likes-count]');
   if (count) count.textContent = state.library.length ? tracksLabel(state.library.length) : '';
   if (!state.library.length) {
-    host.innerHTML = '<div class="hint">Пока пусто</div>';
+    host.innerHTML = `
+      <div class="search-empty">
+        <span class="search-empty__icon">${icon('heart')}</span>
+        <span class="search-empty__title">Здесь будут любимые треки</span>
+        <span class="search-empty__text">Нажмите на сердце рядом с треком в плеере</span>
+        <button class="btn" type="button">Перейти к поиску</button>
+      </div>`;
+    host.querySelector('button').addEventListener('click', () => actions.navigate('search'));
     return;
   }
   const frag = document.createDocumentFragment();
   state.library.forEach((track, index) => {
-    const row = document.createElement('button');
-    row.className = 'row';
-    row.dataset.track = trackKey(track);
-    row.dataset.index = String(index);
-    row.innerHTML = `
-      <div class="row__cover" data-cover><img src="${escapeHtml(toFileUrl(track.cover || ''))}" alt="" loading="lazy" /></div>
-      <div class="row__meta">
-        <span class="row__title">${escapeHtml(track.title || '')}</span>
-        <span class="row__artist">${escapeHtml(track.artist || '')}</span>
-      </div>
-      <span class="row__source"></span>
-      <span class="mono row__time">${fmtTime(track.duration || 0)}</span>
-      <span class="row__add-slot" aria-hidden="true"></span>
-      <span class="row__wave" data-action="wave-from-track" role="button" tabindex="0" aria-label="Поток по треку" title="Поток по треку">${icon('wave')}</span>
-      <span class="row__dislike" data-action="dislike-track" role="button" tabindex="0" aria-label="Не то" title="Не то">${icon('thumbDown')}</span>
-    `;
-    row.classList.toggle('is-active', sameTrack(track, state.current));
-    row.classList.toggle('is-disliked', isDisliked(track));
-    row.addEventListener('click', (event) => {
-      if (event.target.closest('[data-action="dislike-track"]')) {
-        event.preventDefault();
-        event.stopPropagation();
-        actions.dislikeTrack(track);
-        return;
-      }
-      if (event.target.closest('[data-action="wave-from-track"]')) {
-        event.preventDefault();
-        event.stopPropagation();
-        actions.waveFromTrack(track);
-        return;
-      }
-      actions.playTrack(track, state.library, index);
-    });
-    row.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      const action = event.target.closest?.('[data-action="dislike-track"], [data-action="wave-from-track"]');
-      if (!action) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (action.dataset.action === 'dislike-track') actions.dislikeTrack(track);
-      else actions.waveFromTrack(track);
-    });
+    const row = buildRow(track, index, state.library);
     frag.appendChild(row);
   });
   host.appendChild(frag);
@@ -103,6 +68,8 @@ async function paintLikes() {
  */
 function bindCoverFallbacks() {
   const mark = (img) => {
+    // Reusable player slots handle errors and recovery in paintCover.
+    if (img.matches('[data-now-cover], [data-mini-cover], [data-adjacent]')) return;
     const holder = img.closest('[data-cover]');
     if (!holder) {
       // Not every cover sits in a marked container; fall back to the image's

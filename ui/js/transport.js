@@ -5,7 +5,7 @@
 
 import { actions } from './actions.js';
 import { engine } from './instances.js';
-import { effectiveDuration, renderTransport } from './now.js';
+import { effectiveDuration, paintNeighbours, renderTransport } from './now.js';
 import { api, currentQueueSource, sameTrack, settings, state, trackKey } from './state.js';
 import { toast } from './ui.js';
 import { waveState, ywaveState } from './streams.js';
@@ -34,7 +34,7 @@ function prefetchStation(queue, index) {
       if (!more.length) return;
       // The tracks join the same queue, so the coming transition finds them.
       state.queue = state.queue.concat(more);
-      actions.ywavePaint();
+      paintNeighbours();
     });
     return;
   }
@@ -43,6 +43,7 @@ function prefetchStation(queue, index) {
     actions.extendWave(3).then((more) => {
       if (!more.length) return;
       state.queue = state.queue.concat(more);
+      paintNeighbours();
     });
   }
 }
@@ -101,7 +102,6 @@ function step(delta, { fromEnd = false } = {}) {
         }
         const grown = state.queue.concat(more);
         state.queue = grown;
-        actions.ywavePaint();
         switchTrack(more[0], grown, queue.length);
       });
       return;

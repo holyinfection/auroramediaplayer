@@ -84,7 +84,7 @@ function applyVisualizer() {
   // has no sides to pick, and a circle has no look.
   $$('[data-viz-only]').forEach((node) => {
     const scope = node.dataset.vizOnly;
-    node.hidden = scope === 'look' ? type === 'center' : scope !== type;
+    node.hidden = scope === 'look' ? !['mini', 'edges'].includes(type) : scope !== type;
   });
 
   // Sides: pressed state, plus a count in the middle of the sketch.

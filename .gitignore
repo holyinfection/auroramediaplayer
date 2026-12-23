@@ -2,10 +2,13 @@
 node_modules/
 .pnpm-store/
 
-# Packaged output
+# Packaged output, installer artifacts & test builds
 release/
 dist/
 out/
+qa-build*/
+installer/build/
+*.zip
 
 # The bundled runtimes are ~310 MB and are not source: they travel as a
 # separate asset in a GitHub release. `npm run fetch-runtime` restores them.
@@ -24,6 +27,7 @@ covers/
 
 # Screenshots and audit output from the review passes
 shots/
+REVIEW_REPORT.md
 
 # Editor and OS noise
 .vscode/
@@ -39,7 +43,11 @@ __pycache__/
 .venv/
 .vs/
 
-# AI workspace & specs
-architect-only/
+# AI workspace, skills & specs
+architector-only/
 SPECS/
 CLAUDE.md
+review-skills/
+
+# Local test scripts
+test-windows.cmd

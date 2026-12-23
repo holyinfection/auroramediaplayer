@@ -3,9 +3,9 @@
 import { $, $$, escapeHtml } from './dom.js';
 import { actions } from './actions.js';
 import { toFileUrl } from './fileurl.js';
-import { hydrateIcons, icon } from './icons.js';
-import { api, sameTrack, state, trackKey } from './state.js';
-import { buildRow } from './rows.js';
+import { hydrateIcons } from './icons.js';
+import { api, sameTrack, setQueueSource, state, trackKey } from './state.js';
+import { buildRow, trackMenuButton } from './rows.js';
 import { tracksLabel } from './ui.js';
 
 /** Load and show one artist: popular tracks, new releases and albums. */
@@ -84,34 +84,21 @@ function paintTrackRail(host, tracks, emptyText) {
     return;
   }
   tracks.forEach((track, index) => {
-    const card = document.createElement('button');
+    const card = document.createElement('div');
     card.className = 'tcard';
     card.dataset.track = trackKey(track);
     card.innerHTML = `
-      <span class="tcard__cover" data-cover><img src="${escapeHtml(toFileUrl(track.cover || ''))}" alt="" loading="lazy" /></span>
-      <span class="tcard__title">${escapeHtml(track.title || 'Без названия')}</span>
-      <span class="tcard__artists">${escapeHtml(track.artist || '')}</span>
+      <button class="tcard__main" type="button">
+        <span class="tcard__cover" data-cover><img src="${escapeHtml(toFileUrl(track.cover || ''))}" alt="" loading="lazy" /></span>
+        <span class="tcard__title">${escapeHtml(track.title || 'Без названия')}</span>
+        <span class="tcard__artists">${escapeHtml(track.artist || '')}</span>
+      </button>
     `;
     card.classList.toggle('is-active', sameTrack(track, state.current));
-    card.insertAdjacentHTML(
-      'beforeend',
-      `<span class="tcard__wave" data-action="wave-from-track" role="button" tabindex="0" aria-label="Поток по треку" title="Поток по треку">${icon('wave')}</span>`,
-    );
-    card.addEventListener('click', (event) => {
-      if (event.target.closest('[data-action="wave-from-track"]')) {
-        event.preventDefault();
-        event.stopPropagation();
-        actions.waveFromTrack(track);
-        return;
-      }
+    card.append(trackMenuButton(track));
+    card.querySelector('.tcard__main').addEventListener('click', () => {
+      setQueueSource('library');
       actions.playTrack(track, tracks, index);
-    });
-    card.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      if (!event.target.closest?.('[data-action="wave-from-track"]')) return;
-      event.preventDefault();
-      event.stopPropagation();
-      actions.waveFromTrack(track);
     });
     host.appendChild(card);
   });

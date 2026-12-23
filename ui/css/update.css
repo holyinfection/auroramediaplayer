@@ -61,7 +61,7 @@
 /* When the veil is up, the rest of the window recedes instead of competing
    with it. `inert` on the shell would be better, but this is enough visually
    and the veil already swallows pointer events. */
-.updateveil ~ * { pointer-events: none; }
+.updateveil.is-visible ~ * { pointer-events: none; }
 
 .updateveil__card {
   display: flex;

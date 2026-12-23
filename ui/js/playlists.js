@@ -25,8 +25,10 @@ async function loadPlaylists() {
 async function persistPlaylists() {
   try {
     await api.post('/api/playlists/save', { playlists: state.playlists });
+    return true;
   } catch (err) {
     toast(`Не удалось сохранить плейлист: ${err.message}`, 'error');
+    return false;
   }
 }
 
@@ -134,9 +136,6 @@ function openPlaylist(id, { push = true } = {}) {
   const playlist = state.playlists.find((p) => p.id === id);
   if (!playlist) return;
   state.openPlaylistId = id;
-  setQueueSource(id);
-  state.queue = playlist.tracks.slice();
-  state.queueIndex = 0;
   saveLocal();
   actions.navigate('playlist', { openPlaylistId: id }, { push });
 
@@ -153,22 +152,7 @@ function openPlaylist(id, { push = true } = {}) {
     } else {
       const frag = document.createDocumentFragment();
       playlist.tracks.forEach((track, index) => {
-        const row = buildRow(track, index, playlist.tracks);
-        // Here the trailing action removes the track instead of adding it.
-        const trailing = row.querySelector('.row__add');
-        if (trailing) {
-          trailing.dataset.action = 'remove-from-playlist';
-          trailing.setAttribute('aria-label', 'Убрать из плейлиста');
-          trailing.innerHTML = icon('x');
-        }
-        row.addEventListener('click', (event) => {
-          if (event.target.closest('[data-action="remove-from-playlist"]')) {
-            event.stopPropagation();
-            removeFromPlaylist(playlist.id, track);
-            return;
-          }
-          actions.playTrack(track, playlist.tracks, index);
-        });
+        const row = buildRow(track, index, playlist.tracks, () => removeFromPlaylist(playlist.id, track));
         frag.appendChild(row);
       });
       host.appendChild(frag);

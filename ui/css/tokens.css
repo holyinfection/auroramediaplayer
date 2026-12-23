@@ -79,8 +79,8 @@
   --dur-3: 340ms;
   --press: 0.965;
 
-  --player-h: 92px;
-  --rail-w: 248px;
+  --player-h: 104px;
+  --rail-w: 232px;
   --titlebar-h: 40px;
   /* Safe zones the edge visualizer must not paint over: the title bar with
      the window buttons, plus breathing room on the other sides. */
@@ -178,6 +178,5 @@ body[data-theme="image"] {
 }
 
 body[data-skin="glass"] {
-  --rail-w: 240px;
-  --player-h: 88px;
+  --player-h: 100px;
 }

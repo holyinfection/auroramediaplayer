@@ -64,13 +64,12 @@ export class LyricsView {
     const synced = Array.isArray(data.lines) && data.lines.length > 0;
     if (!synced) {
       if (this.state) this.state.textContent = '';
-      // Plain lyrics have no timeline to follow: the body becomes a flex column
-      // so the block sits centred in the full height of the lyric column.
       this.body.classList.add('is-plain');
       const block = document.createElement('div');
       block.className = 'lyrics__plain';
       block.textContent = data.plain || '';
       this.body.appendChild(block);
+      this.body.scrollTop = 0;
       return;
     }
     this.body.classList.remove('is-plain');
@@ -357,6 +356,10 @@ export class LyricsView {
 
   /** Re-centre after a layout change, e.g. when the player opens. */
   recentre() {
+    if (this.body?.classList.contains('is-plain')) {
+      this.body.scrollTop = 0;
+      return;
+    }
     if (this.activeIndex < 0) return;
     const line = this.lines[this.activeIndex];
     if (!line) return;

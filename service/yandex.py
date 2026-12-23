@@ -192,6 +192,18 @@ class YandexSession:
         out = [self._track_dict(t) for t in tracks[:limit]]
         return out
 
+    @staticmethod
+    def _artist_portrait(artist: Dict[str, Any]) -> str:
+        cover = artist.get("cover") or {}
+        uri = cover.get("uri") if isinstance(cover, dict) else cover
+        uri = uri or artist.get("coverUri") or artist.get("ogImage") or ""
+        if isinstance(uri, dict):
+            uri = uri.get("uri") or ""
+        if not isinstance(uri, str) or not uri:
+            return ""
+        uri = uri.replace("%%", "300x300")
+        return uri if uri.startswith(("http://", "https://")) else "https://" + uri.lstrip("/")
+
     def search_artists(self, query: str, limit: int = 6) -> List[Dict[str, Any]]:
         """Artists matching a query, so search can offer a way into their page."""
         data = self._get("/search", text=query, type="artist", page=0, nocorrect="false")
@@ -199,18 +211,12 @@ class YandexSession:
         artists = (result.get("artists") or {}).get("results") or []
         out = []
         for artist in artists[:limit]:
-            cover = artist.get("cover") or {}
-            uri = cover.get("uri") or artist.get("ogImage") or ""
-            if uri and "%%" in uri:
-                uri = "https://" + uri.replace("%%", "300x300")
-            elif uri and not uri.startswith("http"):
-                uri = "https://" + uri
             out.append(
                 {
                     "kind": "artist",
                     "id": str(artist.get("id")),
                     "name": artist.get("name") or "",
-                    "cover": uri,
+                    "cover": self._artist_portrait(artist),
                     "genres": [g for g in (artist.get("genres") or []) if g],
                 }
             )
@@ -451,6 +457,7 @@ class YandexSession:
                 genres = [genres]
             out.append(
                 {
+                    "cover": self._artist_portrait(artist),
                     "id": str(artist_id_here),
                     "name": artist.get("name") or "",
                     "genres": [str(g) for g in genres if g],
@@ -530,6 +537,7 @@ class YandexSession:
         language: str = "",
         queue: Optional[List[str]] = None,
         want: int = 3,
+        seed_track: str = "",
     ) -> Dict[str, Any]:
         """Open a wave session and return its first `want` tracks.
 
@@ -540,7 +548,8 @@ class YandexSession:
         Yandex returns five at a time; the player wants three, and top-ups of
         three, so that a single stale track cannot become a visible gap.
         """
-        seeds = ["user:onyourwave"] + self.wave_settings_seeds(
+        station = f"track:{seed_track}" if seed_track else "user:onyourwave"
+        seeds = [station] + self.wave_settings_seeds(
             diversity, mood, language
         )
         payload: Dict[str, Any] = {
@@ -549,12 +558,17 @@ class YandexSession:
             "interactive": True,
         }
         if queue:
-            payload["queue"] = queue[:50]
+            payload["queue"] = queue[-50:]
         data = self._post("/rotor/session/new", payload)
         batch = self._wave_batch(data.get("result") or {})
 
         seen = {str(x) for x in (queue or []) if x}
-        fresh = [t for t in batch["tracks"] if str(t.get("id")) not in seen]
+        fresh = []
+        for track in batch["tracks"]:
+            key = str(track.get("id") or "")
+            if key and key not in seen:
+                seen.add(key)
+                fresh.append(track)
         # If the opening batch was all repeats, ask the same session for more
         # rather than opening on a track the listener just heard.
         if len(fresh) < want and batch.get("session_id"):
@@ -583,7 +597,7 @@ class YandexSession:
         again. `seen` is every id this session has produced, and only ids the
         caller did not supply are dropped, so the first tracks are never rejected.
         """
-        seen_set = {str(x) for x in (seen or queue or []) if x}
+        seen_set = {str(x) for x in (seen or []) + (queue or []) if x}
         collected: List[Dict[str, Any]] = []
         session = session_id
         batch_id = None
@@ -592,7 +606,7 @@ class YandexSession:
         # that repeats itself three times running is not going to recover.
         while len(collected) < want and attempts < 4:
             attempts += 1
-            payload: Dict[str, Any] = {"queue": (queue or [])[:50]}
+            payload: Dict[str, Any] = {"queue": (queue or [])[-50:]}
             if feedbacks and attempts == 1:
                 payload["feedbacks"] = feedbacks
             data = self._post(f"/rotor/session/{session}/tracks", payload)

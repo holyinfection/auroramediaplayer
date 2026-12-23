@@ -1,0 +1,174 @@
+/* Each recording has its own surface. Keep shadows clear of the list bounds. */
+.results.results--list, [data-ywave-list] {
+  background: none;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+  gap: 8px;
+}
+[data-artist-tracks] .row + .row { margin-top: 8px; }
+
+body .row[data-track], body .row[data-track] + .row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  padding: 0 8px 0 0;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-2) 76%, transparent);
+  transition: background-color 160ms ease, border-color 180ms ease, box-shadow 240ms ease;
+}
+body .row[data-track]:is(:hover, :focus-within) {
+  background: var(--surface-hover);
+  border-color: var(--line);
+}
+body .row[data-track].is-active {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  box-shadow: 0 3px 16px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.row .row__main {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  min-width: 0;
+  padding: 8px;
+  border-radius: inherit;
+}
+.row .row__meta { flex: 1; }
+.row .row__cover {
+  border-radius: 8px;
+  transition: width 260ms var(--ease), height 260ms var(--ease);
+}
+.row.is-active .row__cover { width: 60px; height: 60px; }
+.row__title, .row__artist { transition: font-size 260ms var(--ease); }
+.row.is-active .row__title { font-size: 17px; }
+.row.is-active .row__artist { font-size: 14px; }
+.row .row__menu {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  color: var(--ink-2);
+  border-radius: 50%;
+}
+.row .row__menu:is(:hover, [aria-expanded="true"]) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.row .row__menu svg { width: 20px; height: 20px; }
+.row .row__source { flex: none; }
+
+.row .row__cover .track__eq {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  height: auto;
+  margin: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: rgb(0 0 0 / 48%);
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+.row.is-active .row__cover .track__eq { opacity: 1; }
+.row.is-active .row__cover.is-broken::after { opacity: 0; }
+.row.is-active .row__cover .track__eq i {
+  width: 3px;
+  height: 18px;
+  background: white;
+  border-radius: 2px;
+  transform-origin: center;
+}
+.row.is-active .row__cover .track__eq i:nth-child(2) { height: 26px; }
+.row.is-active .row__cover .track__eq i:nth-child(3) { height: 14px; }
+
+/* Named view ranges cover exactly the partially visible cards, independent of
+   queue length. Fully visible tracks stay sharp, even at the ends. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    :is([data-wave-results], [data-ywave-list]) > .row:not(:has(:focus-visible), :hover) {
+      animation: queue-edge linear both;
+      animation-timeline: view(block);
+    }
+    @keyframes queue-edge {
+      entry 0%, exit 100% { opacity: .38; filter: blur(2px); scale: .97; }
+      entry 100%, exit 0% { opacity: 1; filter: blur(0); scale: 1; }
+    }
+  }
+}
+
+.track-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  max-height: calc(100dvh - 16px);
+  max-width: calc(100vw - 16px);
+  background: var(--surface-2);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 22%);
+  color: var(--ink);
+  font-size: 14px;
+}
+.track-menu button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  text-align: left;
+  border-radius: 8px;
+  transition: background-color 140ms ease, color 180ms ease;
+}
+.track-menu button:is(:hover, :focus-visible) { background: var(--surface-hover); }
+.track-menu button svg { width: 20px; height: 20px; flex: none; }
+.track-menu button[aria-pressed] path,
+[data-action="like-track"] svg path,
+svg path.heart-off {
+  fill: currentColor;
+  fill-opacity: 0;
+  transition: fill-opacity 220ms ease;
+}
+.track-menu button[aria-pressed="true"] path,
+[data-action="like-track"].is-liked svg path,
+:is(.is-disliked, [aria-pressed="true"]) svg path.heart-off { fill-opacity: 1; }
+.track-menu button[aria-pressed="true"] { color: var(--accent); }
+.track-menu button[aria-pressed="true"]:has(.heart-off),
+[data-ywave-dislike][aria-pressed="true"] { color: var(--danger); }
+
+@media (max-width: 670px) {
+  .row .row__main { gap: 8px; }
+  .row .row__time { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row .row__cover, .row .row__title, .row .row__artist, .row .track__eq,
+  .track-menu button, .track-menu button path { transition: none; }
+}
+
+.tcard__main {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  gap: 4px;
+}
+.tcard__main .tcard__artists { max-width: 100%; }
+.tcard .row__menu {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: var(--surface-1);
+  color: var(--ink);
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+}
+.tcard .row__menu:hover { background: var(--surface-hover); }
+.tcard .row__menu svg { width: 18px; height: 18px; }

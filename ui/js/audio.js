@@ -160,7 +160,10 @@ export class AudioEngine {
       this.pauseGain.gain.value = 1;
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 2048;
-      this.analyser.smoothingTimeConstant = 0.82;
+      // Leave headroom for peaks. The canvas supplies attack and release.
+      this.analyser.minDecibels = -88;
+      this.analyser.maxDecibels = -10;
+      this.analyser.smoothingTimeConstant = 0.32;
       this.filters = BANDS.map((freq, index) => {
         const filter = this.ctx.createBiquadFilter();
         filter.type = index === 0 ? 'lowshelf' : index === BANDS.length - 1 ? 'highshelf' : 'peaking';
@@ -397,7 +400,9 @@ export class AudioEngine {
   }
 
   seek(seconds) {
-    if (Number.isFinite(seconds)) this.audio.currentTime = Math.max(0, seconds);
+    if (!Number.isFinite(seconds)) return;
+    if (this.audio.ended && seconds === 0) this._endedAccepted = '';
+    this.audio.currentTime = Math.max(0, seconds);
   }
 
   get currentTime() {

@@ -18,7 +18,7 @@ import threading
 import time
 from ctypes import wintypes
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 APP_NAME = "Aurora"
 
@@ -71,33 +71,26 @@ def history_path() -> Path:
 
 
 def history_load() -> List[Dict[str, Any]]:
-    path = history_path()
-    if not path.exists():
-        return []
+    """Read both legacy arrays and current history files.
+
+    A read failure must not look like a brand new history: the next append
+    would otherwise replace an unreadable file and erase previous years.
+    """
     try:
-        data = json.loads(path.read_text("utf-8"))
-    except Exception:  # noqa: BLE001 - a broken file must not break playback
+        data = json.loads(history_path().read_text("utf-8"))
+    except FileNotFoundError:
         return []
-    if isinstance(data, list):
-        items = data
-    elif isinstance(data, dict):
-        items = data.get("list", [])
-    else:
-        items = []
+    items = data.get("list") if isinstance(data, dict) else data
     if not isinstance(items, list):
-        return []
+        raise ValueError("Invalid history format")
     return [item for item in items if isinstance(item, dict)]
 
 
 def history_save(items: List[Dict[str, Any]]) -> None:
     path = history_path()
-    keep = items[-HISTORY_LIMIT:] if len(items) > HISTORY_LIMIT else items
-    try:
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"list": keep}, ensure_ascii=False), "utf-8")
-        tmp.replace(path)
-    except Exception:  # noqa: BLE001 - history is a nicety, not a dependency
-        pass
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"list": items[-HISTORY_LIMIT:]}, ensure_ascii=False), "utf-8")
+    tmp.replace(path)
 
 
 # --------------------------------------------------------------------------
@@ -182,7 +175,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "vizIntensity": 1,           # 0..2, reaction to the music
     "vizOpacity": 1,             # 0..1
     "vizFill": True,             # wave filled back to the edge, or line only
-    "vizType": "edges",          # mini (player) | edges | center
+    "vizType": "edges",          # mini (player) | edges | center | ribbon
     "vizLook": "bars",           # bars | wave | layered
     "vizLayout": "single",       # center only: single | multi
     "vizSides": ["left", "right"],
@@ -428,11 +421,6 @@ class Store:
             raise ValueError("track_id required")
         with self._lock:
             items = self.read_dislikes()
-            # read_dislikes already strings ids and decimal-normalises stamps.
-            items = [
-                {k: v for k, v in item.items() if k not in ("daysLeft", "weight")}
-                for item in items
-            ]
             if not any(str(x.get("track_id")) == track_id for x in items):
                 items.append(
                     {
@@ -441,11 +429,24 @@ class Store:
                         "timestamp": time.time(),
                     }
                 )
-            path = data_dir() / "dislikes.json"
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"list": items}, ensure_ascii=False, indent=2), "utf-8")
-            tmp.replace(path)
-            return {"ok": True}
+            return self._write_dislikes(items)
+
+    def remove_dislike(self, track_id: str) -> Dict[str, Any]:
+        with self._lock:
+            items = [item for item in self.read_dislikes() if item["track_id"] != track_id]
+            return self._write_dislikes(items)
+
+    def _write_dislikes(self, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+        # Persist only the marks. Their age and weight change over time.
+        items = [
+            {k: v for k, v in item.items() if k not in ("daysLeft", "weight")}
+            for item in items
+        ]
+        path = data_dir() / "dislikes.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"list": items}, ensure_ascii=False, indent=2), "utf-8")
+        tmp.replace(path)
+        return {"ok": True}
 
     def clear_dislikes(self) -> Dict[str, Any]:
         with self._lock:

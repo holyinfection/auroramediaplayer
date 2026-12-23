@@ -43,6 +43,7 @@ import http_server  # noqa: E402
 from store import (  # noqa: E402
     cache_dir,
     cover_dir,
+    HISTORY_LIMIT,
     history_load,
     history_save,
     store,
@@ -434,6 +435,12 @@ async def yandex_search(_match, query, _body):
 # Yandex. They live side by side on the same tab, so the routes are separate.
 
 
+def _ywave_exclusions(payload: Dict[str, Any]) -> List[str]:
+    # Rotor accepts bare Yandex ids. Never forward another provider's ids.
+    return [key.split(":", 1)[1] for key in payload.get("exclude") or []
+            if isinstance(key, str) and key.startswith("yandex:")]
+
+
 @route(r"/api/ywave/start")
 async def ywave_start(_match, query, body):
     """Open a wave session and return its first batch."""
@@ -446,8 +453,13 @@ async def ywave_start(_match, query, body):
         # The listener's recent tracks go in as `queue`, so pressing "start"
         # twice does not replay the same opening.
         queue = [str(x) for x in (payload.get("queue") or []) if x]
+        queue = list(dict.fromkeys(_ywave_exclusions(payload) + queue))
+        track = payload.get("seed_track") or {}
+        seed_id = str(track.get("id") or "") if isinstance(track, dict) else ""
+        if track and (not seed_id.isdecimal() or track.get("source") != "yandex"):
+            return _err("Нужен трек из Яндекс Музыки", 422)
         batch = await asyncio.to_thread(
-            session.wave_start, diversity, mood, language, queue
+            session.wave_start, diversity, mood, language, queue, seed_track=seed_id
         )
         if not batch.get("session_id"):
             return _err("яндекс не выдал сессию волны", 502)
@@ -471,7 +483,7 @@ async def ywave_next(_match, query, body):
         # `seen` is everything this session has produced. The service uses it to
         # reject repeats; `queue` is what goes to Yandex so the station does not
         # offer them in the first place.
-        seen = [str(x) for x in (payload.get("seen") or []) if x]
+        seen = _ywave_exclusions(payload) + [str(x) for x in (payload.get("seen") or []) if x]
         want = int(payload.get("want") or 3)
         batch = await asyncio.to_thread(
             session.wave_next, session_id, queue, None, max(1, min(10, want)), seen
@@ -528,7 +540,7 @@ async def wave_list(_match, _query, _body):
 
 # A station is built from the artist graph, which costs one small request per
 # artist. Three caches keep that from turning into hundreds of calls:
-#   _similar_cache   artist id -> [ids], the expensive part
+#   _similar_cache   artist id -> neighbour metadata, the expensive part
 #   _track_cache     artist id -> [tracks], so a rebuild does not refetch
 #   _pool_cache      the assembled candidate pool, reused across stations
 _SIMILAR_TTL = 30 * 86400
@@ -549,28 +561,27 @@ def _cached(bucket: Dict[str, Any], key: str, ttl: int, produce: Any) -> Any:
     return value
 
 
+def _similar_artists(session: "YandexSession", artist_id: str) -> List[Dict[str, Any]]:
+    """One graph cache supplies both Yandex ids and SoundCloud search names."""
+    try:
+        return _cached(_similar_cache, artist_id, _SIMILAR_TTL,
+                       lambda: session.similar_artists(artist_id))
+    except Exception:  # no negative caching on transient lookup errors
+        return []
+
+
 def _similar_ids(session: "YandexSession", artist_id: str) -> List[str]:
-    """Neighbours of one artist, cached; never raises."""
-
-    def produce() -> List[str]:
-        try:
-            return [a["id"] for a in session.similar_artists(artist_id)]
-        except Exception:  # noqa: BLE001
-            return []
-
-    return _cached(_similar_cache, artist_id, _SIMILAR_TTL, produce)
+    return [a["id"] for a in _similar_artists(session, artist_id) if a.get("id")]
 
 
 def _artist_pool(session: "YandexSession", artist_id: str, limit: int = 12) -> List[Dict[str, Any]]:
-    """Tracks by one artist, cached."""
-
-    def produce() -> List[Dict[str, Any]]:
-        try:
-            return session.artist_tracks(artist_id, limit=limit)
-        except Exception:  # noqa: BLE001
-            return []
-
-    return _cached(_track_cache, artist_id, _TRACK_TTL, produce)
+    """Cache a full catalogue page even if the caller only needs a seed."""
+    try:
+        tracks = _cached(_track_cache, artist_id, _TRACK_TTL,
+                         lambda: session.artist_tracks(artist_id, limit=40))
+        return tracks[:limit]
+    except Exception:
+        return []
 
 
 async def _wave_pool(session, seeds: List[Dict[str, Any]], limit_artists: int = 26) -> Dict[str, Any]:
@@ -636,7 +647,7 @@ async def _wave_pool(session, seeds: List[Dict[str, Any]], limit_artists: int = 
 wave_state: Dict[str, Any] = {
     "mode": "main",
     "sessionId": None,
-    "filters": {"mood": "any", "language": "any", "include_soundcloud": False},
+    "filters": {"mood": "any", "language": "any", "soundcloud_share": 20},
     # SPEC_04 §4: the explicit seed of the station (one track or one artist).
     # It lives as long as the station: top-ups and a filter refresh reuse it.
     "seed": None,
@@ -658,8 +669,8 @@ def _wave_filters_from(raw: Any) -> Dict[str, Any]:
             _WAVE_MOODS if key == "mood" else _WAVE_LANGUAGES
         ):
             out[key] = str(raw[key])
-    if "include_soundcloud" in raw:
-        out["include_soundcloud"] = bool(raw["include_soundcloud"])
+    if raw.get("soundcloud_share") in (20, 50, 100):
+        out["soundcloud_share"] = int(raw["soundcloud_share"])
     return out
 
 
@@ -677,7 +688,7 @@ def _wave_seed_from(payload: Any) -> Dict[str, Any]:
     if isinstance(seed_artist, dict):
         aid = seed_artist.get("id") or seed_artist.get("artist_id")
         if aid:
-            return {"seed_artist": str(aid)}
+            return {"seed_artist": {"id": str(aid), "name": seed_artist.get("name") or ""}}
     elif seed_artist and str(seed_artist).strip():
         return {"seed_artist": str(seed_artist).strip()}
     return {}
@@ -704,8 +715,7 @@ async def wave_filters(_match, _query, body):
     wave_state["updated"] = time.time()
     for name in _WAVE_FILTER_KEYS:
         LOG.info("wave filter %s=%s", name, wave_state["filters"].get(name))
-    if "include_soundcloud" in wave_state["filters"]:
-        LOG.info("wave filter include_soundcloud=%s", wave_state["filters"]["include_soundcloud"])
+    LOG.info("wave filter soundcloud_share=%s", wave_state["filters"]["soundcloud_share"])
     return _ok({"filters": dict(wave_state["filters"])})
 
 
@@ -755,7 +765,9 @@ def _wave_genre_seeds(genres: Any) -> List[Dict[str, Any]]:
     return out
 
 
-async def _wave_seed_tracks(session: Any, payload: Dict[str, Any], likes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+async def _wave_seed_tracks(
+    session: Any, payload: Dict[str, Any], likes: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
     """Build the seed track list for one start request.
 
     Sources, in order: an explicit track (wave from a track), an explicit
@@ -771,7 +783,7 @@ async def _wave_seed_tracks(session: Any, payload: Dict[str, Any], likes: List[D
             (t for t in likes if str(t.get("id")) == wanted or wave.track_key(t) == wanted),
             None,
         )
-        if found is None and session is not None:
+        if found is None and session is not None and wanted.removeprefix("yandex:").isdecimal():
             try:
                 found = await asyncio.to_thread(session.track, wanted.split(":")[-1])
             except Exception:  # noqa: BLE001
@@ -781,58 +793,31 @@ async def _wave_seed_tracks(session: Any, payload: Dict[str, Any], likes: List[D
     elif isinstance(seed_track, dict) and seed_track.get("id"):
         seeds.append(dict(seed_track))
 
-    seed_artist = payload.get("seed_artist")
-    if not seeds and seed_artist:
-        aid = None
-        if isinstance(seed_artist, dict):
-            aid = seed_artist.get("id") or seed_artist.get("artist_id")
-        else:
-            aid = str(seed_artist).strip()
-        if aid:
-            aid = str(aid)
-            tracks: List[Dict[str, Any]] = []
-            if session is not None:
-                tracks = await asyncio.to_thread(_artist_pool, session, aid, 24)
-            if tracks:
-                seeds.extend(dict(t) for t in tracks[:24])
-            else:
-                # No graph yet: keep the artist as a pure seed so the station
-                # can still be built when the session becomes available.
-                seeds.append(
-                    {
-                        "source": "taste",
-                        "id": f"artist:{aid}",
-                        "title": "",
-                        "artist": "",
-                        "artist_ids": [aid],
-                        "genre": "",
-                    }
-                )
-
     if not seeds:
-        taste_ids = _seed_artist_ids(payload.get("seed_artists"))
-        if not taste_ids:
-            taste_ids = [a["id"] for a in store.read_taste_seeds().get("artists", []) if a.get("id")]
-        if taste_ids and session is not None:
-            for aid in taste_ids[:16]:
-                tracks = await asyncio.to_thread(_artist_pool, session, aid, 10)
+        taste = payload.get("seed_artist") or payload.get("seed_artists")
+        if not taste:
+            taste = store.read_taste_seeds().get("artists", [])
+        if not isinstance(taste, (list, tuple)):
+            taste = [taste]
+        names = {str(item.get("id")): item.get("name") for item in taste if isinstance(item, dict)}
+        for aid in _seed_artist_ids(taste)[:16]:
+            name = names.get(aid) or ""
+            genre = ""
+            if session and not name:
+                tracks = await asyncio.to_thread(_artist_pool, session, aid, 1)
                 if tracks:
-                    seeds.extend(dict(t) for t in tracks[:10])
-                else:
-                    seeds.append(
-                        {
-                            "source": "taste",
-                            "id": f"artist:{aid}",
-                            "title": "",
-                            "artist": "",
-                            "artist_ids": [aid],
-                            "genre": "",
-                        }
-                    )
+                    name = tracks[0].get("artist") or ""
+                    genre = tracks[0].get("genre") or ""
+            # Artists are signals, not tracks already heard. Marking their
+            # catalogue as seeds excluded their own top songs from every mix.
+            if name or session:
+                seeds.append({"source": "taste", "id": f"artist:{aid}", "title": "",
+                              "artist": name, "artist_ids": [aid], "genre": genre})
         if not seeds:
             seeds = [dict(t) for t in wave.recent_seeds(likes)]
 
-    seeds.extend(_wave_genre_seeds(payload.get("seed_genres")))
+    if seeds:
+        seeds.extend(_wave_genre_seeds(payload.get("seed_genres")))
     return seeds
 
 
@@ -842,14 +827,13 @@ async def _wave_ranked(
     mode: str,
     filters: Dict[str, Any],
     history: List[Dict[str, Any]],
+    heard: set,
 ) -> tuple:
     """Pool -> drift-adjusted ranking -> dislikes -> filters -> station slice."""
     pool = await _wave_pool(session, seeds)
-    affinity = wave.drift_affinity(
-        pool["affinity"], history, similar=lambda aid: _similar_ids(session, aid)
+    affinity = await asyncio.to_thread(
+        wave.drift_affinity, pool["affinity"], history, similar=lambda aid: _similar_ids(session, aid)
     )
-    liked = await _all_likes()
-    heard = {wave.track_key(t) for t in liked}
     ranked = await asyncio.to_thread(
         wave.rank_pool,
         seeds,
@@ -867,36 +851,132 @@ async def _wave_ranked(
     ):
         ranked = [t for t in ranked if wave.track_matches_filters(t, filters)]
     sliced = wave.station_pool(mode, ranked, affinity, seeds, heard)
-    return pool, affinity, sliced, heard
+    return pool, sliced
 
 
-async def _wave_optional_soundcloud(
-    chosen: List[Dict[str, Any]], seeds: List[Dict[str, Any]], filters: Dict[str, Any], heard: set
-) -> List[Dict[str, Any]]:
-    """Mix a ~10% SoundCloud share in when the listener asked for it."""
-    if not filters.get("include_soundcloud") or not chosen:
-        return chosen
-    query = ""
-    for seed in seeds:
-        query = str(seed.get("artist") or seed.get("title") or "").split(",")[0].strip()
-        if query and not query.startswith("genre:"):
-            break
-    if not query:
-        return chosen
+# Keep search results, not ranked queues. Each batch re-applies the current
+# controls, dislike memory, and both generations' exclusion sets.
+_sc_search_cache: Dict[str, Any] = {}
+_name_cache: Dict[str, Any] = {}
+
+
+def _lookup_artist_id(session, name: str) -> str:
+    """Resolve an SC uploader against the artist graph without fuzzy matches."""
+    def find():
+        for artist in session.search_artists(name, 5):
+            if (artist.get("name") or "").strip().casefold() == name.strip().casefold():
+                return str(artist.get("id") or "")
+        return ""
+    return _cached(_name_cache, name, _TRACK_TTL, find)
+
+
+async def _soundcloud_candidates(session, seeds, mode, filters, blocked, offset, count):
+    names = wave.seed_names(seeds)
+    if not names:
+        return []
+    # Rotate through the chosen artists instead of always using the first like.
+    index = offset % len(names)
+    names = names[index:] + names[:index]
+    anchor = names[0]
+    hits = {}
+
+    async def search(name):
+        try:
+            if len(_sc_search_cache) >= 96 and name not in _sc_search_cache:
+                _sc_search_cache.pop(next(iter(_sc_search_cache)))
+            hits[name] = await asyncio.to_thread(
+                _cached, _sc_search_cache, name, _POOL_TTL,
+                lambda: sources.search(name, "soundcloud", 32),
+            )
+        except Exception as exc:
+            LOG.debug("SoundCloud candidate search failed: %s", exc)
+
+    async def neighbours():
+        if session is None:
+            return []
+        try:
+            artist_id = next((
+                t["artist_ids"][0] for t in seeds if t.get("artist_ids")
+                and t.get("source") in ("taste", "yandex")
+                and anchor in wave.seed_names([t])
+            ), "")
+            if not artist_id:
+                artist_id = await asyncio.to_thread(_lookup_artist_id, session, anchor)
+            if artist_id:
+                related = await asyncio.to_thread(_similar_artists, session, str(artist_id))
+                return wave.seed_names([{"artists": related}])
+        except Exception as exc:
+            LOG.debug("No artist graph for SoundCloud name: %s", exc)
+        return []
+
+    async def collect():
+        if mode in ("familiar", "deeper"):
+            await asyncio.gather(*(search(name) for name in names[:3]))
+            return
+        related, _ = await asyncio.gather(neighbours(), search(anchor))
+        related += wave.similar_artist_names(anchor, hits.get(anchor, []))
+        fresh = list(dict.fromkeys(name for name in related if name not in names))
+        # Keep the first few graph neighbours in rotation on later refills.
+        if fresh:
+            start = offset % len(fresh)
+            fresh = fresh[start:] + fresh[:start]
+        queries = fresh[:2] if mode == "unknown" else (fresh[:1] + names[1:3] + fresh[1:2])[:2]
+        await asyncio.gather(*(search(name) for name in queries))
+
+    # A slow provider must not block playback of an otherwise complete mix.
     try:
-        extra = await asyncio.to_thread(sources.search, query, "soundcloud", max(3, len(chosen) // 4 + 1))
-    except Exception:  # noqa: BLE001
-        return chosen
-    extra = [
-        t
-        for t in (extra or [])
-        if isinstance(t, dict)
-        and t.get("id")
-        and wave.track_key(t) not in heard
-        and wave.track_matches_filters(t, {"language": filters.get("language", "any")})
-        and wave.dislike_factor(t, store.read_dislikes()) > 0
-    ]
-    return wave.mix_soundcloud(chosen, extra, share=0.10)
+        await asyncio.wait_for(collect(), timeout=12 if filters["soundcloud_share"] == 100 else 5)
+    except asyncio.TimeoutError:
+        pass
+    ranked = wave.soundcloud_pool(hits, seeds, mode, filters, blocked, store.read_dislikes())
+    return wave.emit(ranked, count)
+
+
+async def _wave_batch(session, likes, seeds, mode, filters, history, played, exclude, count):
+    """The same provider rules apply to the opening, refresh and every refill."""
+    blocked = set(played) | set(exclude)
+    heard = {wave.track_key(t) for t in likes}
+    share = filters["soundcloud_share"]
+    skip = blocked | heard | {wave.track_key(t) for t in seeds}
+
+    async def regular():
+        if share == 100:
+            return [], {}
+        if session is None:
+            local = [t for t in likes if t.get("source") != "soundcloud"
+                     and wave.track_key(t) not in blocked and wave.track_matches_filters(t, filters)]
+            random.shuffle(local)
+            return wave.apply_dislike_weights(local, store.read_dislikes())[:count], {}
+        graph_seeds = seeds
+        if not wave.seed_weights(seeds):
+            # A track from another provider may only have an uploader name.
+            # Resolve it before asking the Yandex graph for the regular share.
+            names = wave.seed_names(seeds)
+            if not names:
+                return [], {}
+            try:
+                aid = await asyncio.to_thread(_lookup_artist_id, session, names[0])
+            except Exception:
+                return [], {}
+            if not aid:
+                return [], {}
+            graph_seeds = [*seeds, {"source": "taste", "id": f"artist:{aid}", "artist_ids": [aid]}]
+        pool, ranked = await _wave_ranked(session, graph_seeds, mode, filters, history, heard | blocked)
+        chosen = wave.emit(ranked, count, blocked)
+        if len(chosen) < count:
+            more = await _wave_expand(
+                session, pool, graph_seeds, heard, blocked | {wave.track_key(t) for t in chosen},
+                count - len(chosen), mode, filters,
+            )
+            chosen.extend(more)
+        return chosen, pool
+
+    (chosen, pool), cloud = await asyncio.gather(
+        regular(),
+        _soundcloud_candidates(session, seeds, mode, filters, skip, len(played) + len(exclude), count),
+    )
+    mixed = wave.mix_soundcloud(chosen, cloud, share, count, len(played))
+    return mixed, pool
 
 
 @route(r"/api/wave/feedback")
@@ -929,140 +1009,80 @@ async def wave_feedback(_match, _query, body):
 
 @route(r"/api/wave/start")
 async def wave_start(_match, _query, body):
-    """Build a station from the seeds and return the first batch."""
-    payload = _read_json(body) if body else {}
-    mode = wave.normalize_mode(str(payload.get("mode") or "main"))
-    # Three by default, matching the top-up size: a station is filled in small
-    # batches so nothing goes stale while it waits in the queue.
-    try:
-        count = int(payload.get("count") or 3)
-    except (TypeError, ValueError):
-        count = 3
-    count = max(1, min(30, count))
-    if isinstance(payload.get("filters"), dict):
-        wave_state["filters"] = _wave_filters_from(payload["filters"])
-    filters = dict(wave_state["filters"])
-    try:
-        likes = await _all_likes()
-        session = None
-        try:
-            session = require_yandex()
-        except Exception:  # noqa: BLE001
-            session = None
-
-        seeds = await _wave_seed_tracks(session, payload, likes)
-        if not seeds:
-            return _err("для волны нужны любимые треки", 422)
-
-        wave_state["mode"] = mode
-        wave_state["sessionId"] = os.urandom(8).hex()
-        wave_state["history"] = []
-        # A fresh start replaces the station's seed. The default taste station
-        # has none; a wave from a track/artist remembers it for every top-up.
-        wave_state["seed"] = _wave_seed_from(payload) or None
-        wave_state["updated"] = time.time()
-
-        if session is None:
-            # Without a Yandex session the graph is unavailable, so fall back to
-            # the local library: still no genre search, just the liked tracks.
-            pool_tracks = await asyncio.to_thread(wave.apply_dislike_weights, likes, store.read_dislikes())
-            pool_tracks = [t for t in pool_tracks if wave.track_matches_filters(t, filters)]
-            tracks = [dict(t) for t in pool_tracks]
-            random.shuffle(tracks)
-            return _ok(
-                {
-                    "mode": mode,
-                    "title": wave.title_for(mode),
-                    "tracks": tracks[:count],
-                    "genres": [],
-                    "seeds": len(seeds),
-                    "source": "local",
-                    "sessionId": wave_state["sessionId"],
-                    "session_id": wave_state["sessionId"],
-                    "filters": filters,
-                    "exhausted": not tracks[:count],
-                }
-            )
-
-        pool, affinity, sliced, heard = await _wave_ranked(session, seeds, mode, filters, [])
-        chosen = await asyncio.to_thread(wave.emit, sliced, count, [])
-        chosen = await _wave_optional_soundcloud(chosen, seeds, filters, heard)
-        if not chosen:
-            return _err("волна не собралась", 502)
-        return _ok(
-            {
-                "mode": mode,
-                "title": wave.title_for(mode),
-                "tracks": chosen,
-                "genres": pool["top_genres"],
-                "seeds": len(seeds),
-                "artists": len(pool["targets"]),
-                "source": "graph",
-                "sessionId": wave_state["sessionId"],
-                "session_id": wave_state["sessionId"],
-                "filters": filters,
-                "exhausted": False,
-            }
-        )
-    except Exception as exc:  # noqa: BLE001
-        return _err(str(exc), 502)
+    return await _wave_generate(_read_json(body) if body else {}, start=True)
 
 
 @route(r"/api/wave/more")
 async def wave_more(_match, _query, body):
-    """The next batch of a station, for when the queue runs low.
+    return await _wave_generate(_read_json(body) if body else {}, start=False)
 
-    The caller sends what it has already played so the same track is never
-    handed out twice; the station is therefore endless rather than a fixed
-    list that loops. Session feedback (likes, quick skips) shifts the seeds
-    and the affinity for this station only.
-    """
-    payload = _read_json(body) if body else {}
-    mode = wave.normalize_mode(str(payload.get("mode") or wave_state.get("mode") or "main"))
-    played = [str(t) for t in (payload.get("played") or []) if t]
+
+async def _wave_generate(payload: Dict[str, Any], start: bool):
+    mode = wave.normalize_mode(str(payload.get("mode") or ("main" if start else wave_state["mode"])))
+    default_count = 3 if start else int(wave.CONFIG["batch"])
     try:
-        count = int(payload.get("count") or wave.CONFIG["batch"])
+        count = max(1, min(30, int(payload.get("count") or default_count)))
     except (TypeError, ValueError):
-        count = int(wave.CONFIG["batch"])
-    count = max(1, min(30, count))
-    filters = dict(wave_state["filters"])
-    history = list(wave_state.get("history") or [])
+        count = default_count
+    filters = _wave_filters_from(payload.get("filters"))
+    played = [] if start else [str(t) for t in payload.get("played") or [] if t]
+    exclude = {str(key) for key in payload.get("exclude") or [] if key}
+    if start:
+        # A previous, slower request must never overwrite a later station.
+        wave_state["pending"] = os.urandom(8).hex()
+    revision = wave_state.get("pending")
+    seed = _wave_seed_from(payload) or ({} if start else wave_state.get("seed") or {})
+    if not start:
+        exclude.update(wave_state.get("exclude", set()))
+    history = [] if start else list(wave_state.get("history") or [])
     try:
+        try:
+            session = require_yandex()
+        except YandexError:
+            session = None
         likes = await _all_likes()
-        session = require_yandex()
-        # The seed the caller sent wins; otherwise the station keeps its own
-        # (saved on start), so a top-up stays «by this track / artist».
-        seed_payload = _wave_seed_from(payload) or dict(wave_state.get("seed") or {})
-        seeds = await _wave_seed_tracks(session, seed_payload, likes)
+        seed_payload = {**payload, **seed}
+        seeds = None if start else wave_state.get("seeds")
+        if not seeds or seed != (wave_state.get("seed") or {}):
+            seeds = await _wave_seed_tracks(session, seed_payload, likes)
         if not seeds:
-            return _err("для волны нужны любимые треки", 422)
+            return _err("Выберите исполнителей или добавьте треки в любимое", 422)
         if wave.two_quick_skips(history):
-            # Two skips within ten seconds: move the seeds to the next artist.
-            shifted = wave.shift_seeds(seeds)
-            if shifted:
-                seeds = shifted
-            wave_state["history"] = []
-        pool, affinity, sliced, heard = await _wave_ranked(session, seeds, mode, filters, history)
-        chosen = await asyncio.to_thread(wave.emit, sliced, count, played)
-        if len(chosen) < count:
-            extra = await _wave_expand(session, pool, seeds, heard, played, count - len(chosen))
-            chosen.extend(extra)
-        chosen = await _wave_optional_soundcloud(chosen, seeds, filters, heard)
-        return _ok(
-            {
-                "mode": mode,
-                "tracks": chosen,
-                "exhausted": len(chosen) == 0,
-                "sessionId": wave_state.get("sessionId") or "",
-                "filters": filters,
-            }
+            seeds = wave.shift_seeds(seeds) or seeds
+            history = []
+            if wave_state.get("pending") == revision:
+                wave_state["history"] = []
+        tracks, pool = await _wave_batch(
+            session, likes, seeds, mode, filters, history, played, exclude, count,
         )
+        if wave_state.get("pending") != revision:
+            return _err("Подбор заменён новым запросом", 409)
+        if start:
+            if not tracks:
+                return _err("Нет новых треков. Попробуйте изменить настройки подбора.", 422)
+            wave_state.update(mode=mode, sessionId=revision, history=[], filters=filters,
+                              seed=seed or None, seeds=seeds, exclude=exclude, updated=time.time())
+        return _ok({
+            "mode": mode,
+            "title": wave.title_for(mode),
+            "tracks": tracks,
+            "genres": pool.get("top_genres", []),
+            "seeds": len(seeds),
+            "artists": len(pool.get("targets", [])),
+            "source": "soundcloud" if filters["soundcloud_share"] == 100 else ("graph" if pool else "local"),
+            "sessionId": wave_state["sessionId"],
+            "session_id": wave_state["sessionId"],
+            "filters": filters,
+            "exhausted": not tracks,
+        })
     except Exception as exc:  # noqa: BLE001
         return _err(str(exc), 502)
 
 
-async def _wave_expand(session, pool, seeds, heard, played, want: int) -> List[Dict[str, Any]]:
+async def _wave_expand(session, pool, seeds, heard, played, want: int, mode, filters) -> List[Dict[str, Any]]:
     """Pull tracks from neighbours that the first pass did not visit."""
+    if mode in ("familiar", "deeper"):
+        return []  # neighbours never qualify for artist-only modes
     visited = set(pool["targets"])
     extra_targets = [
         artist_id
@@ -1086,7 +1106,10 @@ async def _wave_expand(session, pool, seeds, heard, played, want: int) -> List[D
         set(heard) | set(played),
         heard,
     )
-    return await asyncio.to_thread(wave.emit, ranked, want, played)
+    ranked = wave.apply_dislike_weights(ranked, store.read_dislikes())
+    ranked = [t for t in ranked if wave.track_matches_filters(t, filters)]
+    sliced = wave.station_pool(mode, ranked, pool["affinity"], seeds, heard)
+    return await asyncio.to_thread(wave.emit, sliced, want, played)
 
 
 async def _all_likes() -> list:
@@ -1175,6 +1198,16 @@ async def dislikes_add(_match, _query, body):
     return _ok(result)
 
 
+@route(r"/api/dislikes/remove")
+async def dislikes_remove(_match, _query, body):
+    payload = _read_json(body) if body else {}
+    value = payload.get("track_id") if isinstance(payload, dict) else None
+    track_id = str(value or "").split(":")[-1].strip()
+    if not track_id:
+        return _err("track_id required", 400)
+    return _ok(store.remove_dislike(track_id))
+
+
 @route(r"/api/dislikes/clear")
 async def dislikes_clear(_match, _query, _body):
     result = store.clear_dislikes()
@@ -1183,38 +1216,46 @@ async def dislikes_clear(_match, _query, _body):
 
 
 # ------------------------------------------------------- listening history
-# SPEC_05 §4: local listening history, newest first on read. The record is
-# written by the renderer when a track has been heard long enough; these
-# routes only apply the threshold and keep the last 5000 entries.
+# The renderer dates new records at the start of playback. Older clients
+# and old history files use the moment when the play was saved.
 @route(r"/api/history/add")
 async def history_add(_match, _query, body):
     data = _read_json(body)
     if not isinstance(data, dict) or not data.get("track_id"):
         return _err("track_id required", 400)
     try:
-        played_ms = int(data.get("played_ms", 0) or 0)
-        duration_ms = int(data.get("duration_ms", 0) or 0)
-    except (TypeError, ValueError):
+        played_ms = int(data.get("played_ms") or 0)
+        duration_ms = max(0, int(data.get("duration_ms") or 0))
+    except (TypeError, ValueError, OverflowError):
         return _err("played_ms and duration_ms must be numbers", 400)
-    # Only a real listen is recorded: >25 s OR at least half of a known track.
-    if played_ms < 25000 and not (duration_ms and played_ms >= duration_ms * 0.5):
+    if played_ms < 25000 and not (duration_ms and played_ms * 2 >= duration_ms):
         return _ok({"logged": False})
-    items = history_load()
-    items.append({
+    now = int(time.time())
+    started = data.get("timestamp")
+    if not isinstance(started, int) or not 0 < started <= now:
+        started = now
+    record = {
         "track_id": str(data["track_id"]),
         "title": data.get("title", ""),
-        "artists": data.get("artists", []),
-        "genres": data.get("genres", []),
-        "source": data.get("source", "yandex"),
-        "cover_url": data.get("cover_url", ""),
+        "artists": data.get("artists") or [],
+        "genres": data.get("genres") or [],
+        "album": data.get("album") or "",
+        "album_id": data.get("album_id"),
+        "source": data.get("source") or "yandex",
+        "cover_url": data.get("cover_url") or "",
+        "duration_ms": duration_ms,
         "played_ms": played_ms,
-        "timestamp": int(time.time()),
+        "timestamp": started,
         "from_potok": bool(data.get("from_potok", False)),
-    })
-    if len(items) > 5000:
-        items = items[-5000:]
-    history_save(items)
-    return _ok({"logged": True, "count": len(items)})
+        "station": data.get("station") if data.get("station") in ("wave", "ywave") else None,
+    }
+    try:
+        items = history_load()
+        items.append(record)
+        history_save(items)
+    except (OSError, ValueError):
+        return _err("Не удалось записать историю", 500)
+    return _ok({"logged": True, "count": min(len(items), HISTORY_LIMIT)})
 
 
 @route(r"/api/history/list")
@@ -1223,17 +1264,36 @@ async def history_list(_match, query, _body):
         limit = int((query.get("limit") or ["100"])[0])
     except (TypeError, ValueError):
         limit = 100
-    limit = max(1, min(5000, limit))
-    return _ok({"list": history_load()[-limit:][::-1]})
+    limit = max(1, min(HISTORY_LIMIT, limit))
+    try:
+        items = history_load()
+    except (OSError, ValueError):
+        return _err("Не удалось прочитать историю", 500)
+    return _ok({"list": items[-limit:][::-1], "limit": HISTORY_LIMIT})
 
 
 @route(r"/api/history/clear")
 async def history_clear(_match, _query, _body):
-    history_save([])
+    try:
+        history_save([])
+    except OSError:
+        return _err("Не удалось очистить историю", 500)
     return _ok({"ok": True})
 
 
 # ----------------------------------------------------------- external API
+@route(r"/api/soundcloud/permalink")
+async def sc_permalink(_match, query, _body):
+    track_id = (query.get("id") or [""])[0].split(":")[-1]
+    if not track_id.isdecimal():
+        return _err("Нет идентификатора SoundCloud", 422)
+    try:
+        url = await asyncio.to_thread(sources.soundcloud_permalink, track_id)
+        return _ok({"url": url})
+    except Exception:
+        return _err("Не удалось найти страницу SoundCloud", 502)
+
+
 @route(r"/api/search")
 async def unified_search(_match, query, _body):
     text = (query.get("q") or [""])[0].strip()
@@ -1248,10 +1308,18 @@ async def unified_search(_match, query, _body):
         try:
             session = require_yandex()
             if expand:
+                # A saved onboarding selection already identifies the artist.
+                # Re-searching by name can silently switch to a namesake.
+                artist_id = (query.get("artist_id") or [""])[0].strip()
+                if artist_id.isdecimal():
+                    neighbours = await asyncio.to_thread(session.similar_artists, artist_id)
+                    return _ok({"artists": neighbours[:limit]})
                 seeds = [s.strip() for s in text.split("|") if s.strip()]
                 seen = set()
                 out = []
                 for name in seeds:
+                    if len(out) >= limit:
+                        break
                     hits = await asyncio.to_thread(session.search_artists, name, 1)
                     if not hits:
                         continue
@@ -1267,12 +1335,6 @@ async def unified_search(_match, query, _body):
                             if not sid or sid in seen:
                                 continue
                             seen.add(sid)
-                            if not item.get("cover"):
-                                raw_cov = item.get("coverUri") or item.get("ogImage") or ""
-                                if isinstance(raw_cov, dict):
-                                    raw_cov = raw_cov.get("uri") or ""
-                                if raw_cov:
-                                    item["cover"] = "https://" + str(raw_cov).replace("%%", "400x400")
                             out.append(item)
                 return _ok({"artists": out[:limit]})
 
