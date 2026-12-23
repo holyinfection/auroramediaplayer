@@ -1,8 +1,8 @@
 {
   "name": "aurora",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": true,
-  "description": "Aurora 2.4.0 — музыкальный плеер: Яндекс Музыка, SoundCloud и YouTube Music",
+  "description": "Aurora 2.4.1 — музыкальный плеер: Яндекс Музыка, SoundCloud и YouTube Music",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

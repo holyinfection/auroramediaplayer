@@ -130,6 +130,3 @@
 }
 .now--no-lyrics .adjacent-art[data-adjacent="1"] { transform: translateX(101%); }
 .now--no-lyrics .artifact__cover { position: relative; z-index: 1; }
-@media (min-width: 1600px) {
-  .now.now--no-lyrics { grid-template-columns: minmax(0,1fr); }
-}
