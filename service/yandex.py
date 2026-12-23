@@ -7,6 +7,8 @@ the renderer over 127.0.0.1.
 
 from __future__ import annotations
 
+import calendar
+from datetime import datetime, timezone
 import json
 import time
 import urllib.parse
@@ -135,7 +137,7 @@ class YandexSession:
         }
 
     # -------------------------------------------------------------- likes
-    def liked_tracks(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+    def liked_tracks(self, limit: Optional[int] = None, *, months: int = 0) -> List[Dict[str, Any]]:
         """Load the user's liked tracks.
 
         The API now answers with `result.library.tracks`, where each item only
@@ -154,7 +156,21 @@ class YandexSession:
             shorts = result.get("tracks") or []
 
         ids: List[str] = []
+        if months:
+            now = datetime.now(timezone.utc)
+            year, month = divmod(now.year * 12 + now.month - 1 - months, 12)
+            day = min(now.day, calendar.monthrange(year, month + 1)[1])
+            cutoff = now.replace(year=year, month=month + 1, day=day)
         for item in shorts:
+            if months:
+                try:
+                    liked = datetime.fromisoformat(str(item.get("timestamp")).replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if liked.tzinfo is None:
+                    liked = liked.replace(tzinfo=timezone.utc)
+                if not cutoff <= liked <= now:
+                    continue
             track = item.get("track") or item
             track_id = track.get("id")
             if track_id:
@@ -165,9 +181,9 @@ class YandexSession:
         if not ids:
             return []
 
-        return self._tracks_by_ids(ids)
+        return self._tracks_by_ids(ids, strict=True)
 
-    def _tracks_by_ids(self, ids: List[str]) -> List[Dict[str, Any]]:
+    def _tracks_by_ids(self, ids: List[str], *, strict=False) -> List[Dict[str, Any]]:
         """Fetch full track metadata in batches of 100, keeping the given order."""
         out: List[Dict[str, Any]] = []
         for start in range(0, len(ids), 100):
@@ -175,6 +191,8 @@ class YandexSession:
             try:
                 data = self._get("/tracks", **{"trackIds": ",".join(batch)})
             except YandexError:
+                if strict:
+                    raise
                 continue
             found = data.get("result") or []
             by_id = {str(t.get("id")): t for t in found if t.get("id")}

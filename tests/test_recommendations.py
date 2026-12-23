@@ -42,7 +42,7 @@ class Recommendations(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.session = Station()
         self.enterContext(patch.object(app, "require_yandex", return_value=self.session))
-        self.enterContext(patch.object(app, "_all_likes", return_value=[]))
+        self.enterContext(patch.object(app.store, "read_likes", return_value=[]))
         self.enterContext(patch.object(app.store, "read_dislikes", return_value=[]))
         self.enterContext(patch.object(app.sources, "search", side_effect=search))
         self.enterContext(patch.dict(app.wave_state))

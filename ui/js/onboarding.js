@@ -2,6 +2,7 @@
 
 import { api, setSettings, state } from './state.js';
 import { findArtist, normalizeArtist, portrait, relatedArtists } from './artist-discovery.js';
+import { showImportPanel, hideImportPanel } from './auth.js';
 import { toast } from './ui.js';
 
 export const onboardingVersion = 1;
@@ -84,7 +85,7 @@ async function maybeShowOnboarding() {
 
   const prior = state.waveSeeds || state.settings?.waveSeeds || {};
   const view = {
-    step: 1,
+    step: 0,
     genres: new Set(),
     artists: new Map(),
     cache: new Map(),
@@ -114,6 +115,7 @@ async function maybeShowOnboarding() {
           <div class="onboarding__dots" aria-hidden="true">
             <span class="onboarding__dot is-active"></span>
             <span class="onboarding__dot"></span>
+            <span class="onboarding__dot"></span>
           </div>
         </div>
         <h2 class="onboarding__title" id="onboarding-title">Настроим ваш Поток</h2>
@@ -121,6 +123,7 @@ async function maybeShowOnboarding() {
       </header>
 
       <div class="onboarding__body">
+        <div class="onboarding__step" data-onboarding-step="0"></div>
         <div class="onboarding__step onboarding__step--genres" data-onboarding-step="1">
           <div class="onboarding__genres" role="group" aria-label="Направления" data-onboarding-genres></div>
         </div>
@@ -159,6 +162,8 @@ async function maybeShowOnboarding() {
     open = false;
     view.loadSeq += 1;
     document.removeEventListener('keydown', onKeyDown, true);
+    document.removeEventListener('aurora:account-change', accountLabels);
+    hideImportPanel();
     overlay.remove();
   }
 
@@ -191,12 +196,32 @@ async function maybeShowOnboarding() {
       countNode.textContent = n ? `Выбрано артистов: ${n}` : '';
     }
   }
+  function accountLabels() {
+    if (view.step !== 0) return;
+    const signed = state.yandex.signed_in;
+    titleNode.textContent = signed ? 'Перенести любимые треки?' : 'Подключить Яндекс Музыку?';
+    leadNode.textContent = signed
+      ? 'Выберите подборку и отметьте нужные треки. Лайки из «Любимого» повторно не добавятся.'
+      : 'После входа вы сможете выбрать, какие лайки добавить. Подключить аккаунт можно и позже в настройках.';
+    nextBtn.textContent = signed ? 'Далее' : 'Продолжить без Яндекса';
+  }
+  document.addEventListener('aurora:account-change', accountLabels);
+
   function renderStep() {
+    const account = q('[data-onboarding-step="0"]');
+    account.hidden = view.step !== 0;
+    skipBtn.hidden = view.step === 0;
     overlay.querySelector('[data-onboarding-step="1"]').hidden = view.step !== 1;
     overlay.querySelector('[data-onboarding-step="2"]').hidden = view.step !== 2;
-    backBtn.hidden = view.step !== 2;
+    backBtn.hidden = view.step === 0;
     nextBtn.textContent = view.step === 1 ? 'Далее' : 'Готово';
-    dots.forEach((dot, index) => dot.classList.toggle('is-active', index === view.step - 1));
+    dots.forEach((dot, index) => dot.classList.toggle('is-active', index === view.step));
+    if (view.step === 0) {
+      countNode.textContent = '';
+      showImportPanel(account);
+      return;
+    }
+    hideImportPanel();
 
     if (view.step === 1) {
       titleNode.textContent = 'Что вам по душе?';
@@ -397,6 +422,11 @@ async function maybeShowOnboarding() {
 
   nextBtn.addEventListener('click', async () => {
     if (view.saving) return;
+    if (view.step === 0) {
+      view.step = 1;
+      renderStep();
+      return;
+    }
     if (view.step === 1) {
       if (!view.genres.size) {
         toast('Выберите хотя бы одно направление');
@@ -412,7 +442,7 @@ async function maybeShowOnboarding() {
 
   backBtn.addEventListener('click', () => {
     if (view.saving) return;
-    view.step = 1;
+    view.step -= 1;
     view.loadSeq += 1;
     artistsHost.textContent = '';
     showStatus('');

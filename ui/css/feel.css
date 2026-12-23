@@ -623,3 +623,41 @@
   height: 18px;
   flex: none;
 }
+
+.likes-import {
+  padding: clamp(14px, 2vw, 24px);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 22px;
+  background: rgb(255 255 255 / 5%);
+}
+[data-import-home]:has([data-import-panel]:not([hidden])) {
+  max-height: 48vh;
+  overflow: auto;
+  flex: none;
+  margin-bottom: 16px;
+}
+.onboarding__step .likes-import { text-align: center; }
+.likes-import__periods { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.onboarding__step .likes-import__periods,
+.likes-import .device-flow__actions { justify-content: center; }
+.likes-import .onboarding-chip { padding: 8px 14px; min-height: 38px; }
+[data-import-message]:not(:empty) { margin-top: 12px; color: var(--ink-2); }
+[data-import-preview] input { accent-color: var(--accent); }
+.likes-import__list {
+  max-height: min(24vh, 240px);
+  overflow: auto;
+  margin: 10px 0 16px;
+  text-align: left;
+  content-visibility: auto;
+}
+.likes-import__list label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px;
+  border-radius: 10px;
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 38px;
+}
+.likes-import__list label:hover { background: rgb(255 255 255 / 7%); }

@@ -345,11 +345,34 @@
             <h2 class="page-title">Любимое</h2>
             <div class="page-head__side">
               <span class="mono" data-likes-count></span>
+              <button class="btn" data-import-toggle aria-expanded="false">Импорт из Яндекса</button>
               <button class="btn btn--quiet" data-action="refresh-likes"><span data-icon="refresh"></span><span>Обновить</span></button>
             </div>
           </header>
+          <div data-import-home>
+            <section class="likes-import" data-import-panel hidden>
+              <button class="btn btn--primary" data-import-login>Подключить Яндекс</button>
+              <div data-import-device></div>
+              <div data-import-options hidden>
+                <strong>Какие лайки показать?</strong>
+                <div class="likes-import__periods" role="group" aria-label="Выбор лайков">
+                  <button class="onboarding-chip" data-scope="last30">Последние 30</button>
+                  <button class="onboarding-chip" data-scope="last50">Последние 50</button>
+                  <button class="onboarding-chip" data-scope="month">За месяц</button>
+                  <button class="onboarding-chip" data-scope="halfYear">За полгода</button>
+                  <button class="onboarding-chip" data-scope="all">Все</button>
+                </div>
+                <div data-import-preview hidden>
+                  <label><input type="checkbox" data-import-all> Выбрать всё</label>
+                  <div class="likes-import__list" data-import-list></div>
+                  <button class="btn btn--primary" data-import-submit>Добавить выбранные</button>
+                </div>
+              </div>
+              <div role="status" data-import-message></div>
+            </section>
+          </div>
           <div class="results results--list" data-likes-results>
-            <div class="hint">Войдите в Яндекс Музыку в настройках, чтобы подтянуть лайки.</div>
+            <div class="hint">Загружаю…</div>
           </div>
         </section>
 
@@ -696,7 +719,7 @@
               <div class="switch-row">
                 <div class="switch-row__copy">
                   <span class="switch-row__title" data-update-state>Проверяем обновления</span>
-                  <span class="switch-row__note" data-update-note>Новые версии устанавливаются сами.</span>
+                  <span class="switch-row__note" data-update-note>Загрузка начнётся после подтверждения.</span>
                 </div>
                 <div class="update-actions">
                   <button class="btn btn--quiet" data-action="check-updates">Проверить</button>

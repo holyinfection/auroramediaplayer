@@ -349,42 +349,22 @@ async def yandex_logout(_match, _query, _body):
     return _ok({"signed_in": False})
 
 
-@route(r"/api/yandex/likes")
-async def yandex_likes(_match, _query, _body):
-    """Merge the Yandex liked list with the tracks liked inside Aurora."""
-    local = store.read_likes()
-    yandex_tracks: List[Dict[str, Any]] = []
-    if store.read_creds().get("yandex_access"):
-        try:
-            session = require_yandex()
-            yandex_tracks = await asyncio.to_thread(session.liked_tracks)
-        except Exception:  # noqa: BLE001
-            # Offline or expired session: the local list still has to show up.
-            yandex_tracks = []
-
-    # Local entries first (newest additions), then Yandex ones not already here.
-    # SPEC_05 extra: every track that comes in from the Yandex account is
-    # marked as imported, so «Убрать импортированные из ЯМ» can drop exactly
-    # those later. A track already liked manually keeps its unmarked record.
-    seen = {f"{t.get('source')}:{t.get('id')}" for t in local}
-    merged = list(local)
-    added_imported = 0
-    for track in yandex_tracks:
-        key = f"{track.get('source')}:{track.get('id')}"
-        if key not in seen:
-            seen.add(key)
-            imported = dict(track)
-            imported["imported_from_yandex"] = True
-            merged.append(imported)
-            added_imported += 1
-    if added_imported:
-        # New Yandex arrivals are persisted straight away: the flag has to
-        # reach likes.json even if the listener never clicks like again.
-        try:
-            store.write_likes(merged)
-        except Exception:  # noqa: BLE001
-            pass
-    return _ok({"tracks": merged, "local": len(local), "yandex": len(yandex_tracks)})
+@route(r"/api/yandex/likes/preview")
+async def yandex_likes_preview(_match, _query, body):
+    payload = _read_json(body)
+    scope = payload.get("scope") if isinstance(payload, dict) else None
+    options = {
+        "last30": {"limit": 30}, "last50": {"limit": 50},
+        "month": {"months": 1}, "halfYear": {"months": 6}, "all": {},
+    }
+    if not isinstance(scope, str) or scope not in options:
+        return _err("Выберите, какие лайки загрузить", 422)
+    try:
+        session = require_yandex()
+        tracks = await asyncio.to_thread(session.liked_tracks, **options[scope])
+    except YandexError as exc:
+        return _err(str(exc), 502)
+    return _ok({"tracks": tracks})
 
 
 @route(r"/api/likes")
@@ -1040,7 +1020,7 @@ async def _wave_generate(payload: Dict[str, Any], start: bool):
             session = require_yandex()
         except YandexError:
             session = None
-        likes = await _all_likes()
+        likes = store.read_likes()
         seed_payload = {**payload, **seed}
         seeds = None if start else wave_state.get("seeds")
         if not seeds or seed != (wave_state.get("seed") or {}):
@@ -1110,25 +1090,6 @@ async def _wave_expand(session, pool, seeds, heard, played, want: int, mode, fil
     ranked = [t for t in ranked if wave.track_matches_filters(t, filters)]
     sliced = wave.station_pool(mode, ranked, pool["affinity"], seeds, heard)
     return await asyncio.to_thread(wave.emit, sliced, want, played)
-
-
-async def _all_likes() -> list:
-    """Local likes first, then the Yandex library, de-duplicated."""
-    local = store.read_likes()
-    seen = {wave.track_key(t) for t in local}
-    merged = list(local)
-    if store.read_creds().get("yandex_access"):
-        try:
-            session = require_yandex()
-            remote = await asyncio.to_thread(session.liked_tracks)
-            for track in remote:
-                key = wave.track_key(track)
-                if key not in seen:
-                    seen.add(key)
-                    merged.append(track)
-        except Exception:  # noqa: BLE001
-            pass
-    return merged
 
 
 # --------------------------------------------------------------- artists

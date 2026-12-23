@@ -194,9 +194,6 @@ export async function clearImportedLikes() {
     const result = await api.post('/api/likes/clear-imported', {});
     const removed = Number(result?.removed) || 0;
     const left = Number(result?.left) || 0;
-    // Reload the LOCAL list only. loadLikes() reads /api/yandex/likes, which
-    // merges the account again and would immediately re-import the removed
-    // tracks; /api/likes reflects exactly what clear-imported left on disk.
     try {
       const data = await api.get('/api/likes');
       state.library = Array.isArray(data?.tracks) ? data.tracks : (Array.isArray(data) ? data : []);

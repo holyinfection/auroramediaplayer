@@ -14,21 +14,13 @@ async function loadLikes() {
   const host = $('[data-likes-results]');
   if (host) host.innerHTML = '<div class="hint">Загружаю…</div>';
   try {
-    const data = await api.get('/api/yandex/likes');
+    const data = await api.get('/api/likes');
     const tracks = data.tracks || [];
     state.library = tracks;
     notify();
     paintLikes();
   } catch (err) {
-    // A broken Yandex session must not hide the tracks saved locally.
-    try {
-      const local = await api.get('/api/likes');
-      state.library = local.tracks || [];
-      notify();
-      paintLikes();
-    } catch {
-      if (host) host.innerHTML = `<div class="hint">${escapeHtml(err.message)}</div>`;
-    }
+    if (host) host.innerHTML = `<div class="hint">${escapeHtml(err.message)}</div>`;
   }
 }
 
